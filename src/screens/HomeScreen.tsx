@@ -7,6 +7,7 @@ import Fab from '../components/Fab';
 import { autoBackupStatus } from '../autobackup';
 import { LastCrash, clearLastCrash, getLastCrash } from '../crash';
 import ProgressBar from '../components/ProgressBar';
+import { CategoryBreakdown, IconBubble, MonthSwitcher, Panel, SectionHeader, shared } from '../components/Display';
 import {
   BudgetRow,
   DueDebtMonth,
@@ -21,13 +22,7 @@ import {
   unpaidDebtMonths,
 } from '../db';
 import { currentMonth, monthLabel, rupees, todayIso } from '../format';
-import { colors, radius } from '../theme';
-
-function shift(ym: string, delta: number): string {
-  const [y, m] = ym.split('-').map(Number);
-  const d = new Date(y, m - 1 + delta, 1);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-}
+import { colors } from '../theme';
 
 export default function HomeScreen() {
   const navigation = useNavigation();
@@ -58,154 +53,171 @@ export default function HomeScreen() {
 
   const isNow = month === nowMonth;
   const left = sum.incomePaise - sum.expensePaise;
-  const biggest = cats.length ? cats[0].paise : 1;
   const alerts = budgets.filter((b) => b.limitPaise !== null && b.spentPaise >= b.limitPaise * 0.8);
   const thisMonthDebts = debtMonths.find((g) => g.month === nowMonth);
   const nextDebts = debtMonths.find((g) => g.month > nowMonth);
   const goTo = (screen: string) => navigation.navigate(screen as never);
 
+  const totalSpent = cats.reduce((s, c) => s + c.paise, 0);
+  const spentPct = sum.incomePaise > 0 ? Math.round((sum.expensePaise / sum.incomePaise) * 100) : null;
+  const overspent = left < 0;
+
+
   return (
     <View style={styles.flex}>
       <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
-        <View style={styles.monthRow}>
-          <Pressable onPress={() => setMonth(shift(month, -1))} hitSlop={12} style={styles.arrowBtn} accessibilityLabel="Previous month">
-            <Ionicons name="chevron-back" size={24} color={colors.accent} />
-          </Pressable>
-          <Pressable style={styles.flex} onPress={() => setMonth(nowMonth)} accessibilityLabel="Go to this month">
-            <Text style={styles.title}>{monthLabel(month)}</Text>
-          </Pressable>
-          <Pressable onPress={() => setMonth(shift(month, 1))} hitSlop={12} style={styles.arrowBtn} accessibilityLabel="Next month">
-            <Ionicons name="chevron-forward" size={24} color={colors.accent} />
-          </Pressable>
-        </View>
+        <MonthSwitcher month={month} home={nowMonth} onChange={setMonth} />
 
-        <View style={styles.card}>
-          <Text style={styles.label}>Left this month</Text>
-          <Text style={[styles.big, { color: left >= 0 ? colors.income : colors.expense }]}>{rupees(left)}</Text>
-          <View style={styles.row}>
-            <View style={styles.half}>
-              <View style={styles.iconLabel}>
-                <Ionicons name="arrow-down-circle" size={16} color={colors.income} />
-                <Text style={styles.label}>Income</Text>
+        <View style={shared.hero}>
+          <View style={shared.spread}>
+            <Text style={shared.heroLabel}>Left this month</Text>
+            {overspent ? (
+              <View style={styles.heroChip}>
+                <Ionicons name="alert-circle" size={13} color="#ffffff" />
+                <Text style={styles.heroChipText}>Overspent</Text>
               </View>
-              <Text style={[styles.value, { color: colors.income }]}>{rupees(sum.incomePaise)}</Text>
+            ) : null}
+          </View>
+          <Text style={shared.heroAmount} numberOfLines={1} adjustsFontSizeToFit>{rupees(left)}</Text>
+          <ProgressBar pct={spentPct ?? 0} height={6} color={overspent ? '#fecaca' : '#ffffff'} trackColor={shared.heroTrack.backgroundColor} />
+          <Text style={shared.heroCaption}>
+            {spentPct === null ? 'Add your income to see how much of it you have spent.' : `You have spent ${spentPct}% of your income.`}
+          </Text>
+          <View style={shared.statRow}>
+            <View style={shared.stat}>
+              <View style={shared.statIcon}><Ionicons name="arrow-down" size={16} color={colors.income} /></View>
+              <View style={styles.flex}>
+                <Text style={shared.statLabel}>Income</Text>
+                <Text style={shared.statValue} numberOfLines={1} adjustsFontSizeToFit>{rupees(sum.incomePaise)}</Text>
+              </View>
             </View>
-            <View style={styles.half}>
-              <View style={styles.iconLabel}>
-                <Ionicons name="arrow-up-circle" size={16} color={colors.expense} />
-                <Text style={styles.label}>Spent</Text>
+            <View style={shared.stat}>
+              <View style={shared.statIcon}><Ionicons name="arrow-up" size={16} color={colors.expense} /></View>
+              <View style={styles.flex}>
+                <Text style={shared.statLabel}>Spent</Text>
+                <Text style={shared.statValue} numberOfLines={1} adjustsFontSizeToFit>{rupees(sum.expensePaise)}</Text>
               </View>
-              <Text style={[styles.value, { color: colors.expense }]}>{rupees(sum.expensePaise)}</Text>
             </View>
           </View>
         </View>
 
         {alerts.length > 0 ? (
-          <View style={[styles.card, styles.alertCard]}>
-            <Text style={styles.section}>Budget alerts</Text>
+          <Panel accent={colors.expense}>
+            <SectionHeader icon="warning-outline" color={colors.expense} title="Budget alerts" />
             {alerts.map((b) => {
               const over = b.spentPaise > (b.limitPaise ?? 0);
               return (
-                <View key={b.categoryId} style={styles.catHead}>
-                  <Text style={styles.catName}>{over ? '⚠ ' : ''}{b.name}</Text>
-                  <Text style={[styles.catAmt, over && { color: colors.expense }]}>
+                <View key={b.categoryId} style={shared.spread}>
+                  <Text style={shared.rowName}>{b.name}</Text>
+                  <Text style={[shared.rowAmt, over && { color: colors.expense }]}>
                     {rupees(b.spentPaise)} of {rupees(b.limitPaise ?? 0)}
                   </Text>
                 </View>
               );
             })}
-          </View>
+          </Panel>
         ) : null}
 
         {isNow && (upcoming.length > 0 || thisMonthDebts || nextDebts) ? (
-          <View style={styles.card}>
-            <Text style={styles.section}>Coming up</Text>
-            {upcoming.map((r) => (
-              <View key={r.id} style={styles.catHead}>
-                <Text style={styles.catName}>Day {r.day} · {r.note || r.categoryName}</Text>
-                <Text style={[styles.catAmt, { color: r.kind === 'income' ? colors.income : colors.expense }]}>
-                  {r.kind === 'income' ? '+' : '-'}{rupees(r.amountPaise)}
-                </Text>
-              </View>
-            ))}
+          <Panel>
+            <SectionHeader icon="calendar-outline" color={colors.accent} title="Coming up" />
+            {upcoming.map((r) => {
+              const c = r.kind === 'income' ? colors.income : colors.expense;
+              return (
+                <View key={r.id} style={shared.listRow}>
+                  <IconBubble round name="repeat" color={c} />
+                  <View style={styles.flex}>
+                    <Text style={shared.rowName} numberOfLines={1}>{r.note || r.categoryName}</Text>
+                    <Text style={shared.rowSub}>Day {r.day}</Text>
+                  </View>
+                  <Text style={[shared.rowAmt, { color: c }]}>{r.kind === 'income' ? '+' : '-'}{rupees(r.amountPaise)}</Text>
+                </View>
+              );
+            })}
             {thisMonthDebts ? (
               <Pressable onPress={() => goTo('Debts')}>
                 {thisMonthDebts.items.map((i) => (
-                  <View key={i.name} style={styles.catHead}>
-                    <Text style={styles.catName}>Debt · {i.name}</Text>
-                    <Text style={[styles.catAmt, { color: colors.expense }]}>{rupees(i.amountPaise)}</Text>
+                  <View key={i.name} style={shared.listRow}>
+                    <IconBubble round name="trending-down" color={colors.expense} />
+                    <View style={styles.flex}>
+                      <Text style={shared.rowName} numberOfLines={1}>{i.name}</Text>
+                      <Text style={shared.rowSub}>Debt payment</Text>
+                    </View>
+                    <Text style={[shared.rowAmt, { color: colors.expense }]}>{rupees(i.amountPaise)}</Text>
                   </View>
                 ))}
               </Pressable>
             ) : nextDebts ? (
-              <Pressable style={styles.catHead} onPress={() => goTo('Debts')}>
-                <Text style={styles.catName}>Next debt · {monthLabel(nextDebts.month)}</Text>
-                <Text style={[styles.catAmt, { color: colors.expense }]}>
+              <Pressable style={shared.listRow} onPress={() => goTo('Debts')}>
+                <IconBubble round name="trending-down" color={colors.expense} />
+                <View style={styles.flex}>
+                  <Text style={shared.rowName}>Next debt payment</Text>
+                  <Text style={shared.rowSub}>{monthLabel(nextDebts.month)}</Text>
+                </View>
+                <Text style={[shared.rowAmt, { color: colors.expense }]}>
                   {rupees(nextDebts.items.reduce((s, i) => s + i.amountPaise, 0))}
                 </Text>
               </Pressable>
             ) : null}
-          </View>
+          </Panel>
         ) : null}
 
         {crash && crash.at ? (
-          <View style={[styles.card, styles.alertCard]}>
-            <Text style={styles.section}>The app stopped unexpectedly</Text>
-            <Text style={styles.catName}>It closed on {crash.at.slice(0, 10)}. Your entries are safe, but please save a backup now.</Text>
+          <Panel accent={colors.expense}>
+            <SectionHeader icon="bug-outline" color={colors.expense} title="The app stopped unexpectedly" />
+            <Text style={shared.rowName}>It closed on {crash.at.slice(0, 10)}. Your entries are safe, but please save a backup now.</Text>
             <Text style={styles.nudgeText} selectable>{crash.message}</Text>
-            <View style={styles.row}>
-              <Pressable style={styles.half} onPress={() => goTo('Settings')} hitSlop={10}><Text style={styles.linkText}>Open Settings</Text></Pressable>
-              <Pressable style={styles.half} onPress={() => { clearLastCrash(); setCrash(null); }} hitSlop={10}><Text style={styles.linkText}>Dismiss</Text></Pressable>
+            <View style={styles.linkRow}>
+              <Pressable style={styles.flex} onPress={() => goTo('Settings')} hitSlop={10}><Text style={styles.linkText}>Open Settings</Text></Pressable>
+              <Pressable style={styles.flex} onPress={() => { clearLastCrash(); setCrash(null); }} hitSlop={10}><Text style={styles.linkText}>Dismiss</Text></Pressable>
             </View>
-          </View>
+          </Panel>
         ) : null}
 
         {backupDue ? (
-          <Pressable style={styles.nudge} onPress={() => goTo('Settings')}>
-            <Text style={styles.nudgeTitle}>Back up your data</Text>
-            <Text style={styles.nudgeText}>
-              Your data is only on this phone, and there is no recent backup. Open Settings, then Backup and restore, and turn on the automatic backup.
-            </Text>
+          <Pressable onPress={() => goTo('Settings')}>
+            <Panel accent={colors.accent} style={styles.nudge}>
+              <IconBubble round name="cloud-upload-outline" color={colors.accent} />
+              <View style={styles.flex}>
+                <Text style={styles.nudgeTitle}>Back up your data</Text>
+                <Text style={styles.nudgeText}>
+                  Your data is only on this phone, and there is no recent backup. Open Settings, then Backup and restore, and turn on the automatic backup.
+                </Text>
+              </View>
+              <Ionicons name="chevron-forward" size={18} color={colors.muted} />
+            </Panel>
           </Pressable>
         ) : null}
 
         {budgets.length > 0 ? (
-          <View style={styles.card}>
-            <Text style={styles.section}>Budgets</Text>
+          <Panel>
+            <SectionHeader icon="speedometer-outline" color={colors.income} title="Budgets" />
             {budgets.map((b) => {
               const limit = b.limitPaise ?? 1;
               const over = b.spentPaise > limit;
               return (
-                <View key={b.categoryId} style={styles.catRow}>
-                  <View style={styles.catHead}>
-                    <Text style={styles.catName}>{b.name}</Text>
-                    <Text style={[styles.catAmt, over && { color: colors.expense }]}>
-                      {rupees(b.spentPaise)} of {rupees(limit)}
+                <View key={b.categoryId} style={styles.barRow}>
+                  <View style={shared.spread}>
+                    <Text style={shared.rowName}>{b.name}</Text>
+                    <Text style={[shared.rowAmt, over && { color: colors.expense }]}>
+                      {rupees(b.spentPaise)} <Text style={shared.rowSub}>of {rupees(limit)}</Text>
                     </Text>
                   </View>
-                  <ProgressBar pct={(b.spentPaise / limit) * 100} color={over ? colors.expense : colors.income} />
+                  <ProgressBar pct={(b.spentPaise / limit) * 100} color={over ? colors.expense : colors.income} height={6} />
                 </View>
               );
             })}
-          </View>
+          </Panel>
         ) : null}
 
-        <View style={styles.card}>
-          <Text style={styles.section}>Spending by category</Text>
+        <Panel>
+          <SectionHeader icon="pie-chart-outline" color={colors.accent} title="Spending by category" right={cats.length > 0 ? rupees(totalSpent) : undefined} />
           {cats.length === 0 ? (
             <EmptyState icon="wallet-outline" title={`No expenses in ${monthLabel(month)}`} text="Spending you add will be grouped by category here." buttonLabel="Add an expense" onPress={() => goTo('Add')} />
           ) : (
-            cats.map((c) => (
-              <View key={c.name} style={styles.catRow}>
-                <View style={styles.catHead}>
-                  <Text style={styles.catName}>{c.name}</Text>
-                  <Text style={styles.catAmt}>{rupees(c.paise)}</Text>
-                </View>
-                <ProgressBar pct={Math.max(4, (c.paise / biggest) * 100)} color={colors.accent} />
-              </View>
-            ))
+            <CategoryBreakdown items={cats} />
           )}
-        </View>
+        </Panel>
       </ScrollView>
       <Fab />
     </View>
@@ -215,28 +227,13 @@ export default function HomeScreen() {
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   screen: { flex: 1, backgroundColor: colors.bg },
-  content: { padding: 16, gap: 14, paddingBottom: 96 },
-  monthRow: { flexDirection: 'row', alignItems: 'center' },
-  arrowBtn: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  title: { fontSize: 22, fontWeight: '700', color: colors.text, textAlign: 'center' },
-  card: { backgroundColor: colors.card, borderRadius: radius, padding: 16, gap: 8 },
-  alertCard: { borderLeftWidth: 4, borderLeftColor: colors.expense },
-  label: { fontSize: 13, color: colors.muted },
-  big: { fontSize: 32, fontWeight: '700' },
-  row: { flexDirection: 'row', marginTop: 8 },
-  half: { flex: 1, gap: 2 },
-  iconLabel: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  value: { fontSize: 18, fontWeight: '600' },
-  section: { fontSize: 16, fontWeight: '600', color: colors.text, marginBottom: 4 },
-  empty: { color: colors.muted },
-  catRow: { gap: 6, marginTop: 6 },
-  catHead: { flexDirection: 'row', justifyContent: 'space-between', gap: 8 },
-  catName: { color: colors.text, flexShrink: 1 },
-  catAmt: { color: colors.text, fontWeight: '600' },
-  track: { height: 8, backgroundColor: colors.line, borderRadius: 4, overflow: 'hidden' },
-  fill: { height: 8, backgroundColor: colors.accentFill, borderRadius: 4 },
-  nudge: { backgroundColor: colors.card, borderRadius: radius, padding: 14, gap: 4, borderLeftWidth: 4, borderLeftColor: colors.accent },
-  nudgeTitle: { fontWeight: '700', color: colors.text },
-  linkText: { color: colors.accent, fontWeight: '700', paddingVertical: 8 },
+  content: { padding: 16, gap: 14, paddingBottom: 100 },
+  heroChip: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: 'rgba(239,68,68,0.9)', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 10 },
+  heroChipText: { color: '#ffffff', fontSize: 12, fontWeight: '700' },
+  barRow: { gap: 8, paddingVertical: 2 },
+  nudge: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  nudgeTitle: { fontWeight: '700', color: colors.text, fontSize: 15 },
   nudgeText: { color: colors.muted, fontSize: 13, lineHeight: 18 },
+  linkRow: { flexDirection: 'row' },
+  linkText: { color: colors.accent, fontWeight: '700', paddingVertical: 8 },
 });

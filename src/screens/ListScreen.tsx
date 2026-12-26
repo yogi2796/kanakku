@@ -4,22 +4,22 @@ import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import EmptyState from '../components/EmptyState';
 import Fab from '../components/Fab';
 import SwipeRow from '../components/SwipeRow';
-import { Chip } from '../components/ui';
+import { Ionicons } from '@expo/vector-icons';
+import { LetterBubble, MonthSwitcher } from '../components/Display';
 import { Kind, Txn, deleteTransaction, duplicateTransaction, listTransactions } from '../db';
-import { currentMonth, monthLabel, rupees, todayIso } from '../format';
+import { currentMonth, dayLabel, rupees, todayIso } from '../format';
 import { tick } from '../haptics';
 import { showToast } from '../toast';
 import { colors, radius } from '../theme';
 import EditEntryScreen from './EditEntryScreen';
 
-function shift(ym: string, delta: number): string {
-  const [y, m] = ym.split('-').map(Number);
-  const d = new Date(y, m - 1 + delta, 1);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-}
-
 type KindFilter = 'all' | Kind;
 const UNDO_MS = 4500;
+const KINDS: { k: KindFilter; label: string }[] = [
+  { k: 'all', label: 'All' },
+  { k: 'expense', label: 'Expenses' },
+  { k: 'income', label: 'Income' },
+];
 
 export default function ListScreen() {
   const navigation = useNavigation();
@@ -110,30 +110,80 @@ export default function ListScreen() {
     );
   }
 
+  // Each day gets a heading with what was spent that day.
+  const daySpent = new Map<string, number>();
+  for (const t of shown) if (t.kind === 'expense') daySpent.set(t.date, (daySpent.get(t.date) ?? 0) + t.amountPaise);
+  const today = todayIso();
+  const nowMonth = currentMonth();
+
   const header = (
     <View style={styles.header}>
-      <TextInput
-        style={styles.search}
-        value={query}
-        onChangeText={setQuery}
-        placeholder="Search category, note, account or amount"
-        placeholderTextColor={colors.muted}
-        returnKeyType="search"
+      <View style={styles.searchBox}>
+        <Ionicons name="search" size={18} color={colors.muted} />
+        <TextInput
+          style={styles.search}
+          value={query}
+          onChangeText={setQuery}
+          placeholder="Search category, note, account or amount"
+          placeholderTextColor={colors.muted}
+          returnKeyType="search"
+        />
+        {query ? (
+          <Pressable onPress={() => setQuery('')} hitSlop={10} accessibilityLabel="Clear search">
+            <Ionicons name="close-circle" size={18} color={colors.muted} />
+          </Pressable>
+        ) : null}
+      </View>
+
+      <MonthSwitcher
+        month={month ?? nowMonth}
+        home={nowMonth}
+        onChange={setMonth}
+        label={month ? undefined : 'All time'}
+        hint={month ? undefined : 'Tap to go to this month'}
       />
-      <View style={styles.monthRow}>
-        <Pressable onPress={() => setMonth(shift(month ?? currentMonth(), -1))} style={styles.arrowBtn} accessibilityLabel="Previous month"><Text style={styles.arrow}>‹</Text></Pressable>
-        <Text style={styles.monthText}>{month ? monthLabel(month) : 'All time'}</Text>
-        <Pressable onPress={() => setMonth(shift(month ?? currentMonth(), 1))} style={styles.arrowBtn} accessibilityLabel="Next month"><Text style={styles.arrow}>›</Text></Pressable>
-        <Chip label="All time" selected={month === null} onPress={() => setMonth(month === null ? currentMonth() : null)} />
+
+      <View style={styles.filterRow}>
+        <View style={styles.segment}>
+          {KINDS.map(({ k, label }) => (
+            <Pressable
+              key={k}
+              style={[styles.segBtn, kind === k && styles.segOn]}
+              onPress={() => setKind(k)}
+              accessibilityRole="button"
+              accessibilityState={{ selected: kind === k }}
+            >
+              <Text style={[styles.segText, kind === k && styles.segTextOn]}>{label}</Text>
+            </Pressable>
+          ))}
+        </View>
+        <Pressable
+          style={[styles.allTime, month === null && styles.allTimeOn]}
+          onPress={() => setMonth(month === null ? nowMonth : null)}
+          accessibilityRole="button"
+          accessibilityState={{ selected: month === null }}
+        >
+          <Ionicons name="infinite" size={16} color={month === null ? '#ffffff' : colors.text} />
+          <Text style={[styles.segText, month === null && styles.segTextOn]}>All time</Text>
+        </Pressable>
       </View>
-      <View style={styles.chips}>
-        {(['all', 'expense', 'income'] as KindFilter[]).map((k) => (
-          <Chip key={k} label={k === 'all' ? 'All' : k === 'expense' ? 'Expenses' : 'Income'} selected={kind === k} onPress={() => setKind(k)} />
-        ))}
+
+      <View style={styles.strip}>
+        <View style={styles.stripCell}>
+          <Text style={styles.stripLabel}>Entries</Text>
+          <Text style={styles.stripValue}>{shown.length}</Text>
+        </View>
+        <View style={styles.stripDivider} />
+        <View style={styles.stripCell}>
+          <Text style={styles.stripLabel}>Income</Text>
+          <Text style={[styles.stripValue, { color: colors.income }]} numberOfLines={1} adjustsFontSizeToFit>{rupees(totals.income)}</Text>
+        </View>
+        <View style={styles.stripDivider} />
+        <View style={styles.stripCell}>
+          <Text style={styles.stripLabel}>Spent</Text>
+          <Text style={[styles.stripValue, { color: colors.expense }]} numberOfLines={1} adjustsFontSizeToFit>{rupees(totals.spent)}</Text>
+        </View>
       </View>
-      <Text style={styles.totals}>
-        {shown.length} {shown.length === 1 ? 'entry' : 'entries'} · Income {rupees(totals.income)} · Spent {rupees(totals.spent)}
-      </Text>
     </View>
   );
 
@@ -169,25 +219,35 @@ export default function ListScreen() {
             />
           )
         }
-        renderItem={({ item: t }) => (
-          <SwipeRow onDelete={() => swipeDelete(t)}>
-            <Pressable style={styles.row} onPress={() => setEditing(t)} onLongPress={() => confirmDelete(t)}>
-              <View style={styles.left}>
-                <Text style={styles.cat}>{t.categoryName}</Text>
-                <Text style={styles.meta}>
-                  {t.date} · {t.accountName}
-                  {t.note ? ` · ${t.note}` : ''}
-                  {t.tag ? ` · #${t.tag}` : ''}
-                </Text>
-              </View>
-              <Text style={[styles.amt, { color: t.kind === 'income' ? colors.income : colors.expense }]}>
-                {t.kind === 'income' ? '+' : '-'}
-                {rupees(t.amountPaise)}
-              </Text>
-            </Pressable>
-          </SwipeRow>
-        )}
-        ListFooterComponent={shown.length ? <Text style={styles.hint}>Tap to edit. Swipe left to delete.</Text> : undefined}
+        renderItem={({ item: t, index }) => {
+          const newDay = index === 0 || shown[index - 1].date !== t.date;
+          const spentToday = daySpent.get(t.date) ?? 0;
+          const meta = [t.accountName, t.note, t.tag ? `#${t.tag}` : ''].filter(Boolean).join(' · ');
+          return (
+            <View>
+              {newDay ? (
+                <View style={styles.dayHead}>
+                  <Text style={styles.dayText}>{dayLabel(t.date, today)}</Text>
+                  {spentToday > 0 ? <Text style={styles.dayTotal}>-{rupees(spentToday)}</Text> : null}
+                </View>
+              ) : null}
+              <SwipeRow onDelete={() => swipeDelete(t)}>
+                <Pressable style={styles.row} onPress={() => setEditing(t)} onLongPress={() => confirmDelete(t)}>
+                  <LetterBubble name={t.categoryName} />
+                  <View style={styles.left}>
+                    <Text style={styles.cat} numberOfLines={1}>{t.categoryName}</Text>
+                    <Text style={styles.meta} numberOfLines={1}>{meta}</Text>
+                  </View>
+                  <Text style={[styles.amt, { color: t.kind === 'income' ? colors.income : colors.text }]}>
+                    {t.kind === 'income' ? '+' : '-'}
+                    {rupees(t.amountPaise)}
+                  </Text>
+                </Pressable>
+              </SwipeRow>
+            </View>
+          );
+        }}
+        ListFooterComponent={shown.length ? <Text style={styles.hint}>Tap to edit. Swipe left to delete. Long-press for more.</Text> : undefined}
       />
       <Fab />
     </View>
@@ -196,27 +256,57 @@ export default function ListScreen() {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
-  content: { padding: 16, gap: 10, paddingBottom: 96 },
-  header: { gap: 10, marginBottom: 4 },
-  search: { fontSize: 15, color: colors.text, backgroundColor: colors.card, borderRadius: radius, paddingHorizontal: 14, paddingVertical: 10 },
-  monthRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  arrowBtn: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  arrow: { fontSize: 28, color: colors.accent, fontWeight: '700' },
-  monthText: { flex: 1, textAlign: 'center', fontSize: 16, fontWeight: '700', color: colors.text },
-  chips: { flexDirection: 'row', gap: 8, flexWrap: 'wrap' },
-  totals: { fontSize: 12, color: colors.muted },
+  content: { padding: 16, gap: 8, paddingBottom: 100 },
+  header: { gap: 12, marginBottom: 4 },
+  searchBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: colors.card,
+    borderRadius: radius + 4,
+    paddingHorizontal: 14,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.line,
+  },
+  search: { flex: 1, fontSize: 15, color: colors.text, paddingVertical: 12 },
+  filterRow: { flexDirection: 'row', gap: 8, alignItems: 'center' },
+  segment: { flex: 1, flexDirection: 'row', backgroundColor: colors.line, borderRadius: 12, padding: 3 },
+  segBtn: { flex: 1, minHeight: 38, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  segOn: { backgroundColor: colors.card, elevation: 1 },
+  segText: { fontSize: 13, fontWeight: '600', color: colors.muted },
+  segTextOn: { color: colors.text },
+  allTime: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 44, paddingHorizontal: 12, borderRadius: 12, backgroundColor: colors.line },
+  allTimeOn: { backgroundColor: colors.accentFill },
+  strip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: colors.card,
+    borderRadius: radius + 4,
+    paddingVertical: 12,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.line,
+  },
+  stripCell: { flex: 1, alignItems: 'center', gap: 2, paddingHorizontal: 6 },
+  stripDivider: { width: StyleSheet.hairlineWidth, alignSelf: 'stretch', backgroundColor: colors.line },
+  stripLabel: { fontSize: 12, color: colors.muted },
+  stripValue: { fontSize: 16, fontWeight: '700', color: colors.text },
+  dayHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 10, marginBottom: 6, paddingHorizontal: 4 },
+  dayText: { fontSize: 13, fontWeight: '700', color: colors.muted, textTransform: 'uppercase', letterSpacing: 0.5 },
+  dayTotal: { fontSize: 13, fontWeight: '600', color: colors.muted },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
     backgroundColor: colors.card,
-    borderRadius: radius,
-    padding: 14,
+    borderRadius: radius + 4,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
     gap: 12,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.line,
   },
   left: { flex: 1, gap: 3 },
-  cat: { fontSize: 16, fontWeight: '600', color: colors.text },
+  cat: { fontSize: 15, fontWeight: '600', color: colors.text },
   meta: { fontSize: 12, color: colors.muted },
-  amt: { fontSize: 16, fontWeight: '700' },
-  hint: { textAlign: 'center', color: colors.muted, fontSize: 12, marginTop: 8 },
+  amt: { fontSize: 15, fontWeight: '700' },
+  hint: { textAlign: 'center', color: colors.muted, fontSize: 12, marginTop: 12 },
 });

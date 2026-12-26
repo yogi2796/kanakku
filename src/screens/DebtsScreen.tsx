@@ -19,9 +19,10 @@ import { rupees, todayIso } from '../format';
 import { refreshRemindersOnStart } from '../reminders';
 import BackHeader from '../components/BackHeader';
 import EmptyState from '../components/EmptyState';
+import { AddButton, IconBubble, LetterBubble, Panel, SectionHeader, shared } from '../components/Display';
 import ProgressBar from '../components/ProgressBar';
 import { success, tick } from '../haptics';
-import { colors, radius } from '../theme';
+import { colors, radius, tint } from '../theme';
 import { DebtForm, PaymentForm } from './DebtForms';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -115,105 +116,177 @@ export default function DebtsScreen() {
         { text: 'Delete', style: 'destructive', onPress: () => removePay(p) },
         { text: 'Cancel', style: 'cancel' },
       ]);
+    const pct = d.plannedPaise ? Math.min(100, Math.round((d.paidPaise / d.plannedPaise) * 100)) : 0;
+    const paidCount = payments.filter((p) => p.paid).length;
     return (
       <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
         <BackHeader title={d.name} onBack={() => go({ t: 'list' })} />
-        <Text style={styles.meta}>Borrowed {rupees(d.principalPaise)}</Text>
-        {d.ratePct > 0 ? <Text style={styles.meta}>Interest {d.ratePct}% a year (simple) from {d.interestStart}</Text> : null}
-        {d.note ? <Text style={styles.meta}>{d.note}</Text> : null}
-        <Text style={styles.meta}>Paid {rupees(d.paidPaise)} of {rupees(d.plannedPaise)} planned</Text>
-        <View style={styles.actions}>
-          <Pressable hitSlop={{ top: 12, bottom: 12, left: 10, right: 10 }} onPress={() => go({ t: 'debtForm', id: d.id })}><Text style={styles.link}>Edit debt</Text></Pressable>
-          {canRecalc ? (
-            <Pressable hitSlop={{ top: 12, bottom: 12, left: 10, right: 10 }} onPress={() => { recalcInterest(d.id); reload(); }}><Text style={styles.link}>Recalculate from rate</Text></Pressable>
-          ) : null}
-          <Pressable hitSlop={{ top: 12, bottom: 12, left: 10, right: 10 }} onPress={removeDebt}><Text style={styles.danger}>Delete debt</Text></Pressable>
+
+        <View style={shared.hero}>
+          <Text style={shared.heroLabel}>Still to pay</Text>
+          <Text style={shared.heroAmount} numberOfLines={1} adjustsFontSizeToFit>{rupees(Math.max(0, d.plannedPaise - d.paidPaise))}</Text>
+          <ProgressBar pct={pct} height={6} color="#ffffff" trackColor={shared.heroTrack.backgroundColor} />
+          <Text style={shared.heroCaption}>Paid {rupees(d.paidPaise)} of {rupees(d.plannedPaise)} planned · {pct}%</Text>
         </View>
-        {payments.map((p) => (
-          <Pressable key={p.id} style={styles.card} onPress={() => toggle(p)}>
-            <View style={[styles.box, p.paid && styles.boxOn]}>{p.paid ? <Text style={styles.tick}>✓</Text> : null}</View>
-            <Text style={[styles.flex, styles.name]}>{monthLabel(p.month)}</Text>
-            <Text style={[styles.amt, p.paid && styles.done]}>{rupees(p.amountPaise)}</Text>
-            <Pressable onPress={() => payMenu(p)} style={styles.dots} accessibilityLabel="More actions">
-              <Ionicons name="ellipsis-vertical" size={20} color={colors.muted} />
+
+        <Panel>
+          <InfoRow icon="cash-outline" label="Borrowed" value={rupees(d.principalPaise)} />
+          {d.ratePct > 0 ? <InfoRow icon="trending-up-outline" label="Interest" value={`${d.ratePct}% a year, from ${d.interestStart}`} /> : null}
+          <InfoRow icon="checkmark-done-outline" label="Payments made" value={`${paidCount} of ${payments.length}`} />
+          {d.note ? <InfoRow icon="document-text-outline" label="Note" value={d.note} /> : null}
+          <View style={styles.actions}>
+            <Pressable style={styles.actionBtn} onPress={() => go({ t: 'debtForm', id: d.id })} accessibilityRole="button">
+              <Ionicons name="create-outline" size={16} color={colors.accent} />
+              <Text style={styles.link}>Edit</Text>
             </Pressable>
-          </Pressable>
-        ))}
-        <Pressable style={styles.add} onPress={() => go({ t: 'payForm', debtId: d.id, payId: null })}>
-          <Text style={styles.addText}>+ Add a payment</Text>
-        </Pressable>
+            {canRecalc ? (
+              <Pressable style={styles.actionBtn} onPress={() => { recalcInterest(d.id); reload(); }} accessibilityRole="button">
+                <Ionicons name="calculator-outline" size={16} color={colors.accent} />
+                <Text style={styles.link}>Recalculate from rate</Text>
+              </Pressable>
+            ) : null}
+            <Pressable style={[styles.actionBtn, styles.actionDanger]} onPress={removeDebt} accessibilityRole="button">
+              <Ionicons name="trash-outline" size={16} color={colors.expense} />
+              <Text style={styles.danger}>Delete</Text>
+            </Pressable>
+          </View>
+        </Panel>
+
+        <Panel>
+          <SectionHeader icon="calendar-outline" color={colors.accent} title="Payment plan" />
+          {payments.map((p) => (
+            <Pressable key={p.id} style={styles.payRow} onPress={() => toggle(p)} accessibilityRole="checkbox" accessibilityState={{ checked: p.paid }}>
+              <Ionicons name={p.paid ? 'checkmark-circle' : 'ellipse-outline'} size={26} color={p.paid ? colors.income : colors.muted} />
+              <View style={styles.flex}>
+                <Text style={[shared.rowName, p.paid && styles.done]}>{monthLabel(p.month)}</Text>
+                <Text style={shared.rowSub}>{p.paid ? 'Paid' : 'Not paid yet'}</Text>
+              </View>
+              <Text style={[styles.amt, p.paid && styles.done]}>{rupees(p.amountPaise)}</Text>
+              <Pressable onPress={() => payMenu(p)} style={styles.dots} accessibilityLabel="More actions">
+                <Ionicons name="ellipsis-vertical" size={18} color={colors.muted} />
+              </Pressable>
+            </Pressable>
+          ))}
+          {payments.length === 0 ? <Text style={shared.rowSub}>No payments planned yet.</Text> : null}
+        </Panel>
+
+        <AddButton label="Add a payment" onPress={() => go({ t: 'payForm', debtId: d.id, payId: null })} />
         <Text style={styles.hint}>Tap a row to mark it paid or unpaid. Marking paid adds an expense for today to Entries; unmarking removes it.</Text>
       </ScrollView>
     );
   }
 
+  const overall = totalPlanned ? Math.min(100, Math.round((totalPaid / totalPlanned) * 100)) : 0;
+  const active = debts.filter((d) => !(d.plannedPaise > 0 && d.paidPaise >= d.plannedPaise)).length;
+
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
-      <View style={styles.summary}>
-        <Text style={styles.sumLabel}>Still to pay (plan)</Text>
-        <Text style={styles.sumValue}>{rupees(totalPlanned - totalPaid)}</Text>
-        <Text style={styles.sumSub}>Paid {rupees(totalPaid)} of {rupees(totalPlanned)}</Text>
+      <View style={shared.hero}>
+        <Text style={shared.heroLabel}>Still to pay (plan)</Text>
+        <Text style={shared.heroAmount} numberOfLines={1} adjustsFontSizeToFit>{rupees(totalPlanned - totalPaid)}</Text>
+        <ProgressBar pct={overall} height={6} color="#ffffff" trackColor={shared.heroTrack.backgroundColor} />
+        <Text style={shared.heroCaption}>{debts.length ? `${overall}% of the plan is paid.` : 'Add a debt to start your payoff plan.'}</Text>
+        <View style={shared.statRow}>
+          <View style={shared.stat}>
+            <View style={shared.statIcon}><Ionicons name="checkmark" size={16} color={colors.income} /></View>
+            <View style={styles.flex}>
+              <Text style={shared.statLabel}>Paid</Text>
+              <Text style={shared.statValue} numberOfLines={1} adjustsFontSizeToFit>{rupees(totalPaid)}</Text>
+            </View>
+          </View>
+          <View style={shared.stat}>
+            <View style={shared.statIcon}><Ionicons name="list" size={16} color={colors.accent} /></View>
+            <View style={styles.flex}>
+              <Text style={shared.statLabel}>Active debts</Text>
+              <Text style={shared.statValue}>{active} of {debts.length}</Text>
+            </View>
+          </View>
+        </View>
       </View>
+
       {debts.map((d) => {
         const pct = d.plannedPaise ? Math.min(100, Math.round((d.paidPaise / d.plannedPaise) * 100)) : 0;
         const cleared = d.plannedPaise > 0 && d.paidPaise >= d.plannedPaise;
         return (
           <Pressable
             key={d.id}
-            style={styles.debt}
             onPress={() => {
               setPayments(listDebtPayments(d.id));
               go({ t: 'detail', id: d.id });
             }}
           >
-            <View style={styles.row}>
-              <Text style={[styles.name, styles.flex]}>{d.name}</Text>
-              <Text style={styles.amt}>{rupees(d.plannedPaise - d.paidPaise)}</Text>
-            </View>
-            <ProgressBar pct={pct} />
-            <Text style={styles.meta}>
-              {cleared ? 'Cleared' : `Next: ${d.nextMonth ? monthLabel(d.nextMonth) : '-'}`} · {pct}% paid
-            </Text>
+            <Panel>
+              <View style={styles.row}>
+                <LetterBubble name={d.name} />
+                <View style={styles.flex}>
+                  <Text style={styles.name} numberOfLines={1}>{d.name}</Text>
+                  <Text style={shared.rowSub}>{rupees(d.paidPaise)} paid of {rupees(d.plannedPaise)}</Text>
+                </View>
+                <View style={styles.right}>
+                  <Text style={[styles.amt, cleared && { color: colors.income }]}>{rupees(Math.max(0, d.plannedPaise - d.paidPaise))}</Text>
+                  <Text style={shared.rowSub}>left</Text>
+                </View>
+              </View>
+              <ProgressBar pct={pct} height={6} color={cleared ? colors.income : colors.accent} />
+              <View style={styles.row}>
+                {cleared ? (
+                  <View style={[styles.pill, { backgroundColor: tint(colors.income, 0.14) }]}>
+                    <Ionicons name="checkmark-circle" size={13} color={colors.income} />
+                    <Text style={[styles.pillText, { color: colors.income }]}>Cleared</Text>
+                  </View>
+                ) : (
+                  <View style={[styles.pill, { backgroundColor: tint(colors.accent, 0.12) }]}>
+                    <Ionicons name="calendar-outline" size={13} color={colors.accent} />
+                    <Text style={[styles.pillText, { color: colors.accent }]}>Next: {d.nextMonth ? monthLabel(d.nextMonth) : '-'}</Text>
+                  </View>
+                )}
+                <View style={styles.flex} />
+                <Text style={styles.pctText}>{pct}% paid</Text>
+              </View>
+            </Panel>
           </Pressable>
         );
       })}
       {debts.length === 0 ? (
-        <EmptyState icon="cash-outline" title="No debts" text="Add a debt to plan and track its payments." />
+        <Panel>
+          <EmptyState icon="cash-outline" title="No debts" text="Add a debt to plan and track its payments." />
+        </Panel>
       ) : null}
-      <Pressable style={styles.add} onPress={() => go({ t: 'debtForm', id: null })}>
-        <Text style={styles.addText}>+ Add a debt</Text>
-      </Pressable>
+      <AddButton label="Add a debt" onPress={() => go({ t: 'debtForm', id: null })} />
     </ScrollView>
+  );
+}
+
+function InfoRow({ icon, label, value }: { icon: React.ComponentProps<typeof Ionicons>['name']; label: string; value: string }) {
+  return (
+    <View style={shared.listRow}>
+      <IconBubble name={icon} color={colors.muted} size={30} />
+      <Text style={[shared.rowSub, styles.infoLabel]}>{label}</Text>
+      <Text style={[shared.rowName, styles.infoValue]}>{value}</Text>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
-  content: { padding: 16, gap: 10, paddingBottom: 40 },
+  content: { padding: 16, gap: 12, paddingBottom: 40 },
   flex: { flex: 1 },
-  dots: { width: 36, height: 44, alignItems: 'center', justifyContent: 'center' },
-  summary: { backgroundColor: colors.accentFill, borderRadius: radius, padding: 18, gap: 4 },
-  sumLabel: { color: '#dbe4ff', fontSize: 13 },
-  sumValue: { color: '#ffffff', fontSize: 30, fontWeight: '700' },
-  sumSub: { color: '#dbe4ff', fontSize: 13 },
-  debt: { backgroundColor: colors.card, borderRadius: radius, padding: 14, gap: 8 },
+  dots: { width: 32, height: 44, alignItems: 'center', justifyContent: 'center' },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  actions: { flexDirection: 'row', gap: 18, flexWrap: 'wrap' },
-  name: { fontSize: 16, fontWeight: '600', color: colors.text },
+  right: { alignItems: 'flex-end' },
+  name: { fontSize: 16, fontWeight: '700', color: colors.text },
   amt: { fontSize: 16, fontWeight: '700', color: colors.expense },
   done: { color: colors.muted, textDecorationLine: 'line-through' },
-  meta: { fontSize: 12, color: colors.muted },
-  link: { color: colors.accent, fontWeight: '600', fontSize: 13 },
-  danger: { color: colors.expense, fontWeight: '600', fontSize: 13 },
-  bar: { height: 8, borderRadius: 4, backgroundColor: colors.line, overflow: 'hidden' },
-  fill: { height: 8, backgroundColor: colors.income },
-  back: { color: colors.accent, fontWeight: '600', fontSize: 15 },
-  h1: { fontSize: 24, fontWeight: '700', color: colors.text },
-  card: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: colors.card, borderRadius: radius, padding: 14 },
-  box: { width: 24, height: 24, borderRadius: 6, borderWidth: 2, borderColor: colors.line, alignItems: 'center', justifyContent: 'center' },
-  boxOn: { backgroundColor: colors.income, borderColor: colors.income },
-  tick: { color: '#ffffff', fontWeight: '700' },
-  add: { backgroundColor: colors.card, borderRadius: radius, paddingVertical: 14, alignItems: 'center', borderWidth: 1, borderColor: colors.line },
-  addText: { color: colors.accent, fontWeight: '700', fontSize: 15 },
-  hint: { textAlign: 'center', color: colors.muted, fontSize: 12, marginTop: 8 },
+  pill: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 10 },
+  pillText: { fontSize: 12, fontWeight: '700' },
+  pctText: { fontSize: 12, fontWeight: '600', color: colors.muted },
+  infoLabel: { width: 100, fontSize: 13 },
+  infoValue: { flex: 1, textAlign: 'right', fontWeight: '600' },
+  actions: { flexDirection: 'row', gap: 8, flexWrap: 'wrap', marginTop: 4 },
+  actionBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 40, paddingHorizontal: 14, borderRadius: radius, backgroundColor: tint(colors.accent, 0.1) },
+  actionDanger: { backgroundColor: tint(colors.expense, 0.1) },
+  link: { color: colors.accent, fontWeight: '700', fontSize: 14 },
+  danger: { color: colors.expense, fontWeight: '700', fontSize: 14 },
+  payRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 6, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line },
+  hint: { textAlign: 'center', color: colors.muted, fontSize: 12, marginTop: 4, lineHeight: 18 },
 });

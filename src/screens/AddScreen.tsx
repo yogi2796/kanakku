@@ -2,6 +2,7 @@ import React, { useCallback, useRef, useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import AmountInput, { cleanAmount, groupIndian } from '../components/AmountInput';
+import CategoryPicker, { categoryLabel } from '../components/CategoryPicker';
 import DateField from '../components/DateField';
 import TagField from '../components/TagField';
 import { Account, Category, Kind, Template, addSplitTransactions, addTransaction, getAccounts, getCategories, getSetting, recentTemplates, setSetting } from '../db';
@@ -39,7 +40,8 @@ export default function AddScreen() {
     const lastAcc = Number(getSetting('last_account'));
     setAccountId(accs.find((a) => a.id === lastAcc)?.id ?? accs[0]?.id ?? null);
     setRecent(recentTemplates(k, 5));
-    setParts([{ categoryId: cats[0]?.id ?? null, amount: '' }, { categoryId: cats[1]?.id ?? cats[0]?.id ?? null, amount: '' }]);
+    const mains = cats.filter((c) => c.parentId === null);
+    setParts([{ categoryId: mains[0]?.id ?? null, amount: '' }, { categoryId: mains[1]?.id ?? mains[0]?.id ?? null, amount: '' }]);
     setFormKey((n) => n + 1);
   }, []);
 
@@ -87,7 +89,7 @@ export default function AddScreen() {
     addTransaction({ kind, amountPaise: paise, categoryId, accountId, date, note: note.trim(), tag });
     setSetting(`last_cat_${kind}`, String(categoryId));
     setSetting('last_account', String(accountId));
-    const catName = categories.find((c) => c.id === categoryId)?.name ?? '';
+    const catName = categoryLabel(categories, categoryId);
     showToast(`${kind === 'income' ? 'Income' : 'Expense'} saved: ${rupees(paise)} · ${catName}`);
     success();
     setAmount('');
@@ -137,11 +139,7 @@ export default function AddScreen() {
           <Text style={styles.label}>Split the total between categories</Text>
           {parts.map((p, i) => (
             <View key={i} style={styles.part}>
-              <View style={styles.chips}>
-                {categories.map((c) => (
-                  <Chip key={c.id} label={c.name} selected={p.categoryId === c.id} onPress={() => setPart(i, { categoryId: c.id })} />
-                ))}
-              </View>
+              <CategoryPicker categories={categories} value={p.categoryId} onChange={(id) => setPart(i, { categoryId: id })} />
               <View style={styles.partRow}>
                 <TextInput
                   style={[styles.input, { flex: 1 }]}
@@ -164,11 +162,7 @@ export default function AddScreen() {
       ) : (
         <>
           <Text style={styles.label}>Category</Text>
-          <View style={styles.chips}>
-            {categories.map((c) => (
-              <Chip key={c.id} label={c.name} selected={categoryId === c.id} onPress={() => setCategoryId(c.id)} />
-            ))}
-          </View>
+          <CategoryPicker categories={categories} value={categoryId} onChange={setCategoryId} />
           <Chip label="Split between categories" onPress={() => setSplit(true)} />
         </>
       )}

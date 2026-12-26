@@ -32,3 +32,17 @@ export function monthLabel(ym: string): string {
   const [y, m] = ym.split('-').map(Number);
   return new Date(y, m - 1, 1).toLocaleString('en-IN', { month: 'long', year: 'numeric' });
 }
+
+const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+// "Today", "Yesterday", "Thu, 24 Dec", or "Thu, 24 Dec 2025" for another year. `today` is YYYY-MM-DD.
+export function dayLabel(iso: string, today: string = todayIso()): string {
+  const [y, m, d] = iso.split('-').map(Number);
+  const [ty, tm, td] = today.split('-').map(Number);
+  const diff = Math.round((Date.UTC(ty, tm - 1, td) - Date.UTC(y, m - 1, d)) / 86_400_000);
+  if (diff === 0) return 'Today';
+  if (diff === 1) return 'Yesterday';
+  const day = DAYS[new Date(Date.UTC(y, m - 1, d)).getUTCDay()];
+  return `${day}, ${d} ${MONTHS_SHORT[m - 1]}${y !== ty ? ` ${y}` : ''}`;
+}

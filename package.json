@@ -15,6 +15,7 @@
     "expo-haptics": "~58.0.8",
     "expo-local-authentication": "~58.0.3",
     "expo-notifications": "~58.1.12",
+    "expo-print": "~58.0.9",
     "expo-secure-store": "~58.0.4",
     "expo-sharing": "~58.0.25",
     "expo-splash-screen": "~58.0.16",
@@ -35,12 +36,13 @@
     "eslint-config-expo": "~58.0.4",
     "sql.js": "^1.17.0",
     "typescript": "~6.0.3",
-    "vitest": "^2.1.9"
+    "vite": "^6.4.6",
+    "vitest": "^5.1.2"
   },
   "scripts": {
     "start": "expo start",
-    "android": "expo start --android",
-    "ios": "expo start --ios",
+    "android": "expo run:android",
+    "ios": "expo run:ios",
     "web": "expo start --web",
     "lint": "expo lint",
     "test": "vitest run"

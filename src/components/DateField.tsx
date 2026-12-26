@@ -34,9 +34,8 @@ export default function DateField({ value, onChange, monthOnly, chips, onCard }:
     DateTimePickerAndroid.open({
       value: value ? parse(value) : new Date(),
       mode: 'date',
-      onChange: (e, d) => {
-        if (e.type === 'set' && d) onChange(monthOnly ? iso(d).slice(0, 7) : iso(d));
-      },
+      // onValueChange fires only when a date is picked (Cancel calls onDismiss, which needs nothing here).
+      onValueChange: (_e, d) => onChange(monthOnly ? iso(d).slice(0, 7) : iso(d)),
     });
 
   const pickDay = (offset: number) => {

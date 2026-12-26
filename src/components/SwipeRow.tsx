@@ -30,7 +30,10 @@ export default function SwipeRow({ children, onDelete }: { children: React.React
 
   return (
     <View style={styles.wrap}>
-      <View style={styles.behind}><Text style={styles.behindText}>Delete</Text></View>
+      {/* Fades in only while dragging, so its red never shows around the row's rounded corners at rest. */}
+      <Animated.View style={[styles.behind, { opacity: x.interpolate({ inputRange: [-40, -1, 0], outputRange: [1, 0, 0], extrapolate: 'clamp' }) }]}>
+        <Text style={styles.behindText}>Delete</Text>
+      </Animated.View>
       <Animated.View style={{ transform: [{ translateX: x }] }} {...pan.panHandlers}>
         {children}
       </Animated.View>
@@ -39,7 +42,7 @@ export default function SwipeRow({ children, onDelete }: { children: React.React
 }
 
 const styles = StyleSheet.create({
-  wrap: { borderRadius: radius, overflow: 'hidden' },
+  wrap: { borderRadius: radius + 4, overflow: 'hidden' },
   behind: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: colors.expense, alignItems: 'flex-end', justifyContent: 'center', paddingRight: 24 },
   behindText: { color: '#ffffff', fontWeight: '700' },
 });

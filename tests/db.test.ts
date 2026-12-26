@@ -333,6 +333,125 @@ describe('categories and accounts', () => {
   });
 });
 
+describe('sub-categories', () => {
+  const setup = async () => {
+    const db = await freshDb();
+    const ent = catId(db, 'expense', 'Entertainment');
+    expect(db.addCategory('Movies', 'expense', ent)).toBeNull();
+    expect(db.addCategory('Amusement park', 'expense', ent)).toBeNull();
+    const subs = db.getCategories('expense').filter((c) => c.parentId === ent);
+    return { db, ent, movies: subs[0].id, park: subs[1].id, bank: accId(db, 'Bank') };
+  };
+
+  it('lists sub-categories right after their main category', async () => {
+    const { db, ent } = await setup();
+    const names = db.getCategories('expense').map((c) => c.name);
+    const at = names.indexOf('Entertainment');
+    expect(names.slice(at, at + 3)).toEqual(['Entertainment', 'Movies', 'Amusement park']);
+    expect(db.categorySubCount(ent)).toBe(2);
+  });
+
+  it('allows the same name under different main categories, but not twice under one', async () => {
+    const { db, ent } = await setup();
+    expect(db.addCategory('Movies', 'expense', ent)).toMatch(/already exists/);
+    expect(db.addCategory('Movies', 'expense', catId(db, 'expense', 'Shopping'))).toBeNull();
+    expect(db.addCategory('Movies', 'expense')).toBeNull(); // a main category with the same name
+    expect(db.addCategory('Movies', 'expense')).toMatch(/already exists/);
+  });
+
+  it('keeps to two levels and to the same kind', async () => {
+    const { db, movies } = await setup();
+    expect(db.addCategory('IMAX', 'expense', movies)).toMatch(/cannot have its own/);
+    expect(db.addCategory('Tickets', 'income', catId(db, 'expense', 'Entertainment'))).toMatch(/no longer exists/);
+  });
+
+  it('shows entries as "Main › Sub" and counts them towards the main category', async () => {
+    const { db, ent, movies, park, bank } = await setup();
+    db.addTransaction({ kind: 'expense', amountPaise: rs(500), categoryId: movies, accountId: bank, date: '2027-01-05', note: '' });
+    db.addTransaction({ kind: 'expense', amountPaise: rs(1500), categoryId: park, accountId: bank, date: '2027-01-06', note: '' });
+    db.addTransaction({ kind: 'expense', amountPaise: rs(200), categoryId: ent, accountId: bank, date: '2027-01-07', note: '' });
+    db.addTransaction({ kind: 'expense', amountPaise: rs(1000), categoryId: catId(db, 'expense', 'Household'), accountId: bank, date: '2027-01-07', note: '' });
+
+    expect(db.listTransactions('2027-01').find((t) => t.categoryId === movies)!.categoryName).toBe('Entertainment \u203a Movies');
+    expect(db.expenseByCategory('2027-01')).toEqual([
+      { name: 'Entertainment', paise: rs(2200) },
+      { name: 'Household', paise: rs(1000) },
+    ]);
+    expect(db.byCategoryRange('expense', '2027-01-01', '2027-01-31')[0]).toMatchObject({ categoryId: ent, paise: rs(2200), count: 3 });
+    expect(db.bySubCategoryRange(ent, '2027-01-01', '2027-01-31')).toEqual([
+      { categoryId: park, name: 'Amusement park', paise: rs(1500), count: 1, general: false },
+      { categoryId: movies, name: 'Movies', paise: rs(500), count: 1, general: false },
+      { categoryId: ent, name: 'Entertainment', paise: rs(200), count: 1, general: true },
+    ]);
+    // a main category's report includes its subs; a sub's report only itself
+    expect(db.transactionsBetween('2027-01-01', '2027-01-31', ent)).toHaveLength(3);
+    expect(db.transactionsBetween('2027-01-01', '2027-01-31', movies)).toHaveLength(1);
+    expect(db.monthTotalsBetween('2027-01', '2027-01', ent)[0].expensePaise).toBe(rs(2200));
+
+    // budgets are set on main categories and include their subs
+    db.setBudget(ent, rs(3000));
+    const rows = db.budgetRows('2027-01');
+    expect(rows.some((r) => r.categoryId === movies)).toBe(false);
+    expect(rows.find((r) => r.categoryId === ent)).toMatchObject({ limitPaise: rs(3000), spentPaise: rs(2200) });
+  });
+
+  it('counts debt and savings sub-categories in those reports', async () => {
+    const db = await freshDb();
+    const bank = accId(db, 'Bank');
+    db.addCategory('Credit card', 'expense', catId(db, 'expense', 'EMI / Debt'));
+    db.addCategory('Gold', 'expense', catId(db, 'expense', 'Savings'));
+    const card = db.getCategories('expense').find((c) => c.name === 'Credit card')!.id;
+    const gold = db.getCategories('expense').find((c) => c.name === 'Gold')!.id;
+    db.addTransaction({ kind: 'expense', amountPaise: rs(4000), categoryId: card, accountId: bank, date: '2027-01-05', note: '' });
+    db.addTransaction({ kind: 'expense', amountPaise: rs(2500), categoryId: gold, accountId: bank, date: '2027-01-05', note: '' });
+    expect(db.debtReport('2027-01-01', '2027-01-31').otherPaise).toBe(rs(4000));
+    expect(db.savingsReport('2027-01-01', '2027-01-31').putAsidePaise).toBe(rs(2500));
+  });
+
+  it('moves a category under another one and back, keeping its entries', async () => {
+    const { db, ent, movies, bank } = await setup();
+    const food = catId(db, 'expense', 'Food');
+    db.addCategory('Groceries', 'expense');
+    const groceries = catId(db, 'expense', 'Groceries');
+    db.setBudget(groceries, rs(5000));
+    db.addTransaction({ kind: 'expense', amountPaise: rs(800), categoryId: groceries, accountId: bank, date: '2027-01-05', note: '' });
+    db.addTransaction({ kind: 'expense', amountPaise: rs(200), categoryId: food, accountId: bank, date: '2027-01-06', note: '' });
+
+    expect(db.hasBudget(groceries)).toBe(true);
+    expect(db.moveCategory(groceries, food)).toBeNull();
+    expect(db.getCategories('expense').find((c) => c.id === groceries)!.parentId).toBe(food);
+    expect(db.hasBudget(groceries)).toBe(false); // budgets live on main categories only
+    expect(db.listTransactions('2027-01').find((t) => t.categoryId === groceries)!.categoryName).toBe('Food \u203a Groceries');
+    expect(db.expenseByCategory('2027-01').find((c) => c.name === 'Food')!.paise).toBe(rs(1000));
+
+    // a sub-category can move to another main category, or become a main category again
+    expect(db.moveCategory(movies, food)).toBeNull();
+    expect(db.categorySubCount(ent)).toBe(1);
+    expect(db.moveCategory(movies, null)).toBeNull();
+    expect(db.getCategories('expense').find((c) => c.id === movies)!.parentId).toBeNull();
+  });
+
+  it('refuses moves that would break the two levels or clash with a name', async () => {
+    const { db, ent, movies } = await setup();
+    const food = catId(db, 'expense', 'Food');
+    expect(db.moveCategory(ent, food)).toMatch(/has its own sub-categories/);
+    expect(db.moveCategory(food, movies)).toMatch(/Pick a main category/);
+    expect(db.moveCategory(food, food)).toMatch(/under itself/);
+    expect(db.moveCategory(food, catId(db, 'income', 'Salary'))).toMatch(/no longer exists/);
+    db.addCategory('Movies', 'expense'); // a main category also called Movies
+    expect(db.moveCategory(movies, null)).toMatch(/already exists/);
+    expect(db.getCategories('expense').find((c) => c.id === movies)!.parentId).toBe(ent); // nothing changed
+  });
+
+  it('survives a backup and restore', async () => {
+    const { db, ent } = await setup();
+    const json = db.exportAll();
+    db.deleteAllData();
+    expect(db.importAll(json)).toBeNull();
+    expect(db.getCategories('expense').filter((c) => c.parentId === ent).map((c) => c.name)).toEqual(['Movies', 'Amusement park']);
+  });
+});
+
 describe('backup and restore', () => {
   it('restores everything exactly, including links between records', async () => {
     const a = await freshDb();
@@ -529,5 +648,78 @@ describe('welcome screen', () => {
     expect(db.needsWelcome()).toBe(true);
     db.markWelcomed();
     expect(db.needsWelcome()).toBe(false);
+  });
+});
+
+describe('reports over a date range', () => {
+  const add = (db: Db, kind: 'income' | 'expense', cat: string, rupeesAmt: number, date: string) =>
+    db.addTransaction({ kind, amountPaise: rs(rupeesAmt), categoryId: catId(db, kind, cat), accountId: accId(db, 'Bank'), date, note: '' });
+
+  it('sums income and spending, by category and by month, inside the range only', async () => {
+    const db = await emptyDb();
+    add(db, 'income', 'Salary', 90000, '2026-10-01');
+    add(db, 'income', 'Salary', 90000, '2026-12-01');
+    add(db, 'expense', 'Food', 3000, '2026-10-15');
+    add(db, 'expense', 'Food', 2000, '2026-12-31');
+    add(db, 'expense', 'Rent', 18000, '2026-12-02');
+    add(db, 'expense', 'Rent', 18000, '2027-01-02'); // outside
+
+    expect(db.rangeSummary('2026-10-01', '2026-12-31')).toEqual({ incomePaise: rs(180000), expensePaise: rs(23000), count: 5 });
+    const cats = db.byCategoryRange('expense', '2026-10-01', '2026-12-31');
+    expect(cats.map((c) => [c.name, c.paise, c.count])).toEqual([['Rent', rs(18000), 1], ['Food', rs(5000), 2]]);
+    expect(db.monthTotalsBetween('2026-10', '2026-12')).toEqual([
+      { month: '2026-10', incomePaise: rs(90000), expensePaise: rs(3000) },
+      { month: '2026-11', incomePaise: 0, expensePaise: 0 },
+      { month: '2026-12', incomePaise: rs(90000), expensePaise: rs(20000) },
+    ]);
+    const food = catId(db, 'expense', 'Food');
+    expect(db.monthTotalsBetween('2026-11', '2027-01', food).map((m) => m.expensePaise)).toEqual([0, rs(2000), 0]);
+    expect(db.transactionsBetween('2026-10-01', '2026-12-31', food).map((t) => t.date)).toEqual(['2026-12-31', '2026-10-15']);
+  });
+
+  it('debt report counts ticked payments by debt, hand-typed EMI entries, and plan progress', async () => {
+    const db = await emptyDb();
+    db.addDebt({ name: 'Fibe', principalPaise: rs(30000), note: '', ratePct: 0, interestStart: null });
+    const fibe = debtId(db, 'Fibe');
+    db.addPayment(fibe, '2026-11', rs(10000));
+    db.addPayment(fibe, '2026-12', rs(10000));
+    db.addPayment(fibe, '2027-01', rs(10000));
+    const [nov, dec] = db.listDebtPayments(fibe);
+    db.setPaymentPaid(nov.id, true, '2026-11-05');
+    db.setPaymentPaid(dec.id, true, '2026-12-05');
+    add(db, 'expense', 'EMI / Debt', 1500, '2026-12-10'); // typed in by hand, no debt linked
+
+    const r = db.debtReport('2026-12-01', '2026-12-31');
+    expect(r.paidPaise).toBe(rs(11500));
+    expect(r.byDebt).toEqual([{ name: 'Fibe', paise: rs(10000), count: 1 }]);
+    expect(r.otherPaise).toBe(rs(1500));
+    expect(r.plannedPaise).toBe(rs(10000));
+    expect(r.plannedPaidPaise).toBe(rs(10000));
+    expect(r.stillToPayPaise).toBe(rs(10000));
+
+    const q = db.debtReport('2026-11-01', '2027-01-31');
+    expect(q.paidPaise).toBe(rs(21500));
+    expect(q.plannedPaise).toBe(rs(30000));
+    expect(q.unpaid).toEqual([{ name: 'Fibe', month: '2027-01', amountPaise: rs(10000) }]);
+  });
+
+  it('savings report leaves goal transfers out of earning and spending', async () => {
+    const db = await emptyDb();
+    db.addGoal('Emergency', rs(100000));
+    const goal = db.listGoals()[0].id;
+    add(db, 'income', 'Salary', 50000, '2026-12-01');
+    add(db, 'expense', 'Food', 20000, '2026-12-03');
+    expect(db.moveGoalMoney(goal, rs(10000), '2026-12-05')).toBeNull(); // records a 'Savings' expense
+    expect(db.moveGoalMoney(goal, -rs(2000), '2026-12-20')).toBeNull(); // records 'Other income'
+    add(db, 'expense', 'Savings', 3000, '2026-12-25'); // e.g. a SIP typed in by hand
+
+    const s = db.savingsReport('2026-12-01', '2026-12-31');
+    expect(s.earnedPaise).toBe(rs(50000));
+    expect(s.spentPaise).toBe(rs(20000));
+    expect(s.keptPaise).toBe(rs(30000));
+    expect(s.goalInPaise).toBe(rs(10000));
+    expect(s.goalOutPaise).toBe(rs(2000));
+    expect(s.putAsidePaise).toBe(rs(11000)); // 10,000 + 3,000 saved, 2,000 taken back
+    expect(s.byGoal).toEqual([{ name: 'Emergency', inPaise: rs(10000), outPaise: rs(2000), savedPaise: rs(8000), targetPaise: rs(100000) }]);
   });
 });

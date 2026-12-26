@@ -45,17 +45,17 @@ export function registerSafetyCopies(): void {
 }
 
 // Opens the share sheet for a file, so a copy can be sent to Drive, WhatsApp or email.
-export async function shareFile(uri: string, mimeType = 'application/json'): Promise<boolean> {
+export async function shareFile(uri: string, mimeType = 'application/json', dialogTitle = 'Save a copy of your data'): Promise<boolean> {
   if (!(await Sharing.isAvailableAsync())) return false;
-  await Sharing.shareAsync(uri, { mimeType, dialogTitle: 'Save a copy of your data' });
+  await Sharing.shareAsync(uri, { mimeType, dialogTitle });
   return true;
 }
 
 // Writes text to a temporary file and shares it.
-export async function shareJson(fileName: string, json: string, mimeType = 'application/json'): Promise<boolean> {
+export async function shareJson(fileName: string, json: string, mimeType = 'application/json', dialogTitle?: string): Promise<boolean> {
   const file = new File(Paths.cache, fileName);
   if (file.exists) file.delete();
   file.create();
   await file.write(json);
-  return shareFile(file.uri, mimeType);
+  return shareFile(file.uri, mimeType, dialogTitle);
 }

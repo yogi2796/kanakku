@@ -19,6 +19,7 @@ import {
 } from '../db';
 import AmountInput from '../components/AmountInput';
 import EmptyState from '../components/EmptyState';
+import CategoryPicker from '../components/CategoryPicker';
 import { Button, Chip } from '../components/ui';
 import BackHeader from '../components/BackHeader';
 import { parseToPaise, rupees, todayIso } from '../format';
@@ -140,11 +141,7 @@ export default function RecurringScreen({ onBack }: { onBack: () => void }) {
       <Text style={styles.label}>Amount (₹)</Text>
       <AmountInput value={amount} onChangeText={setAmount} placeholder="18,050" />
       <Text style={styles.label}>Category</Text>
-      <View style={styles.chips}>
-        {categories.map((c) => (
-          <Chip key={c.id} label={c.name} selected={categoryId === c.id} onPress={() => setCategoryId(c.id)} />
-        ))}
-      </View>
+      <CategoryPicker categories={categories} value={categoryId} onChange={setCategoryId} />
       <Text style={styles.label}>Account</Text>
       <View style={styles.chips}>
         {accounts.map((a) => (

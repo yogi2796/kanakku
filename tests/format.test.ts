@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseToPaise, rupees } from '../src/format';
+import { dayLabel, parseToPaise, rupees } from '../src/format';
 
 describe('rupees', () => {
   it('groups digits the Indian way', () => {
@@ -68,5 +68,17 @@ describe('newest automatic backup', () => {
   it('returns null when the folder holds no automatic backup', () => {
     expect(newestName(['notes.txt', 'other.json'])).toBeNull();
     expect(newestName([])).toBeNull();
+  });
+});
+
+describe('dayLabel', () => {
+  it('names today and yesterday', () => {
+    expect(dayLabel('2026-12-26', '2026-12-26')).toBe('Today');
+    expect(dayLabel('2026-12-25', '2026-12-26')).toBe('Yesterday');
+    expect(dayLabel('2026-12-31', '2027-01-01')).toBe('Yesterday');
+  });
+  it('shows weekday, day and month, and the year only when it differs', () => {
+    expect(dayLabel('2026-12-24', '2026-12-26')).toBe('Thu, 24 Dec');
+    expect(dayLabel('2025-12-24', '2026-12-26')).toBe('Wed, 24 Dec 2025');
   });
 });

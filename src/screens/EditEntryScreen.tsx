@@ -4,6 +4,7 @@ import AmountInput from '../components/AmountInput';
 import BackHeader from '../components/BackHeader';
 import DateField from '../components/DateField';
 import TagField from '../components/TagField';
+import CategoryPicker from '../components/CategoryPicker';
 import { Button, Chip } from '../components/ui';
 import { Account, Category, Kind, Txn, deleteTransaction, duplicateTransaction, getAccounts, getCategories, restoreSnapshot, takeSnapshot, updateTransaction } from '../db';
 import { parseToPaise, todayIso } from '../format';
@@ -69,11 +70,7 @@ export default function EditEntryScreen({ txn, onDone }: { txn: Txn; onDone: () 
       <AmountInput big value={amount} onChangeText={setAmount} />
 
       <Text style={styles.label}>Category</Text>
-      <View style={styles.chips}>
-        {categories.map((c) => (
-          <Chip key={c.id} label={c.name} selected={categoryId === c.id} onPress={() => setCategoryId(c.id)} />
-        ))}
-      </View>
+      <CategoryPicker categories={categories} value={categoryId} onChange={setCategoryId} />
 
       <Text style={styles.label}>Account</Text>
       <View style={styles.chips}>

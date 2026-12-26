@@ -94,6 +94,20 @@ describe('upgrading the database that is already on the phone', () => {
     expect(Object.keys(out.tables)).toContain('goal_moves');
   });
 
+  it('adds sub-categories to old categories without changing their ids', async () => {
+    const before = await openDb(OLD_SCHEMA_SQL, false);
+    const oldCats = JSON.parse(before.exportAll()).tables.categories;
+    const db = await upgradedDb(OLD_SCHEMA_SQL);
+    const cats = [...db.getCategories('income'), ...db.getCategories('expense')];
+    expect(cats.every((c) => c.parentId === null)).toBe(true);
+    expect(cats.map((c) => [c.id, c.name]).sort()).toEqual(oldCats.map((c: { id: number; name: string }) => [c.id, c.name]).sort());
+    // entries, recurring items and budgets still point at the same categories
+    expect(db.listRecurring()[0].categoryName).toBe('Rent - Chennai');
+    const rent = cats.find((c) => c.name === 'Rent - Chennai')!.id;
+    expect(db.addCategory('Advance', 'expense', rent)).toBeNull();
+    expect(db.addCategory('Rent - Chennai', 'expense')).toMatch(/already exists/); // names stay unique among main categories
+  });
+
   it('leaves the data completely unchanged when the upgrade fails part-way', async () => {
     // A damaged recurring table (no note column) makes one upgrade step fail after earlier steps succeeded.
     const damaged = OLD_SCHEMA_SQL.replace("note TEXT NOT NULL DEFAULT '', start_month", 'start_month').replace(

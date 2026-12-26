@@ -3,7 +3,8 @@ import * as SQLite from 'expo-sqlite';
 // Money is stored as whole paise (integer) so totals never drift.
 export type Kind = 'income' | 'expense';
 
-export interface Category { id: number; name: string; kind: Kind }
+// A category with a parentId is a sub-category (e.g. Movies under Entertainment). Only two levels.
+export interface Category { id: number; name: string; kind: Kind; parentId: number | null }
 export interface Account { id: number; name: string }
 export interface Txn {
   id: number;
@@ -47,8 +48,30 @@ function widenRecurringDayLimit(): void {
     `);
 }
 
+// Version 5 adds sub-categories: a parent_id column, and names only need to be unique within their
+// parent (so "Other" can sit under both Food and Bills). The old UNIQUE (name, kind) is part of the
+// table, so the table is rebuilt; the ids stay the same, so entries, budgets and recurring items keep
+// pointing at the right category.
+function addSubCategories(): void {
+  const cols = db.getAllSync<{ name: string }>('PRAGMA table_info(categories)');
+  if (!cols.some((c) => c.name === 'parent_id')) {
+    db.execSync(`
+      CREATE TABLE categories_new (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        kind TEXT NOT NULL CHECK (kind IN ('income','expense')),
+        parent_id INTEGER REFERENCES categories(id)
+      );
+      INSERT INTO categories_new (id, name, kind) SELECT id, name, kind FROM categories;
+      DROP TABLE categories;
+      ALTER TABLE categories_new RENAME TO categories;
+    `);
+  }
+  db.execSync('CREATE UNIQUE INDEX IF NOT EXISTS categories_name_in_parent ON categories (kind, COALESCE(parent_id, 0), name)');
+}
+
 // Bump this whenever the tables change. A database with a lower number gets a safety copy, then the upgrade.
-export const SCHEMA_VERSION = 4;
+export const SCHEMA_VERSION = 5;
 
 export function schemaVersion(): number {
   return db.getFirstSync<{ user_version: number }>('PRAGMA user_version')?.user_version ?? 0;
@@ -99,7 +122,7 @@ function applySchema(): void {
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       name TEXT NOT NULL,
       kind TEXT NOT NULL CHECK (kind IN ('income','expense')),
-      UNIQUE (name, kind)
+      parent_id INTEGER REFERENCES categories(id)
     );
     CREATE TABLE IF NOT EXISTS transactions (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -179,6 +202,7 @@ function applySchema(): void {
   addColumnIfMissing('debts', 'interest_start', 'TEXT');
   addColumnIfMissing('transactions', 'tag', "TEXT NOT NULL DEFAULT ''");
   widenRecurringDayLimit();
+  addSubCategories();
   seedDefaults();
 }
 
@@ -256,8 +280,8 @@ export function setPaymentPaid(id: number, paid: boolean, todayIso: string): voi
     if (paid) {
       if (p.txn_id !== null) return;
       const cat =
-        db.getFirstSync<{ id: number }>("SELECT id FROM categories WHERE kind = 'expense' AND name = 'EMI / Debt'") ??
-        db.getFirstSync<{ id: number }>("SELECT id FROM categories WHERE kind = 'expense' ORDER BY id");
+        db.getFirstSync<{ id: number }>("SELECT id FROM categories WHERE kind = 'expense' AND name = 'EMI / Debt' AND parent_id IS NULL") ??
+        db.getFirstSync<{ id: number }>("SELECT id FROM categories WHERE kind = 'expense' AND parent_id IS NULL ORDER BY id");
       const acc = db.getFirstSync<{ id: number }>('SELECT id FROM accounts ORDER BY id');
       if (!cat || !acc) {
         db.runSync('UPDATE debt_payments SET paid = 1 WHERE id = ?', id);
@@ -275,9 +299,21 @@ export function setPaymentPaid(id: number, paid: boolean, todayIso: string): voi
   });
 }
 
+// Main categories in the order they were added, each followed by its own sub-categories.
 export function getCategories(kind: Kind): Category[] {
-  return db.getAllSync<Category>('SELECT id, name, kind FROM categories WHERE kind = ? ORDER BY id', kind);
+  return db.getAllSync<Category>(
+    `SELECT id, name, kind, parent_id AS parentId FROM categories WHERE kind = ?
+      ORDER BY COALESCE(parent_id, id), parent_id IS NOT NULL, id`,
+    kind,
+  );
 }
+
+// How a category is shown on its own: "Entertainment › Movies" for a sub-category.
+export const SUB_SEPARATOR = ' \u203a ';
+const FULL_NAME = `CASE WHEN pc.id IS NULL THEN c.name ELSE pc.name || '${SUB_SEPARATOR}' || c.name END`;
+const PARENT_JOIN = 'LEFT JOIN categories pc ON pc.id = c.parent_id';
+// Matches a category and, for a main category, all its sub-categories.
+const IN_FAMILY = '(SELECT id FROM categories WHERE id = ? OR parent_id = ?)';
 
 export function getAccounts(): Account[] {
   return db.getAllSync<Account>('SELECT id, name FROM accounts ORDER BY id');
@@ -295,10 +331,46 @@ function guard(fn: () => void): string | null {
   }
 }
 
-export function addCategory(name: string, kind: Kind): string | null {
+// parentId makes it a sub-category of that main category.
+export function addCategory(name: string, kind: Kind, parentId: number | null = null): string | null {
   const n = name.trim();
   if (!n) return 'Enter a name.';
-  return guard(() => db.runSync('INSERT INTO categories (name, kind) VALUES (?, ?)', n, kind));
+  if (parentId !== null) {
+    const parent = db.getFirstSync<{ kind: Kind; parent_id: number | null }>('SELECT kind, parent_id FROM categories WHERE id = ?', parentId);
+    if (!parent || parent.kind !== kind) return 'That main category no longer exists.';
+    if (parent.parent_id !== null) return 'A sub-category cannot have its own sub-categories.';
+  }
+  return guard(() => db.runSync('INSERT INTO categories (name, kind, parent_id) VALUES (?, ?, ?)', n, kind, parentId));
+}
+
+// Puts a category under a main category (parentId), or makes it a main category again (null).
+// Its entries move with it. A category that has its own sub-categories cannot go under another one,
+// and a budget only exists on main categories, so a main category's budget is removed when it moves under one.
+export function moveCategory(id: number, parentId: number | null): string | null {
+  const c = db.getFirstSync<{ name: string; kind: Kind; parent_id: number | null }>('SELECT name, kind, parent_id FROM categories WHERE id = ?', id);
+  if (!c) return 'That category no longer exists.';
+  if (c.parent_id === parentId) return null;
+  if (parentId !== null) {
+    if (parentId === id) return 'A category cannot go under itself.';
+    const parent = db.getFirstSync<{ name: string; kind: Kind; parent_id: number | null }>('SELECT name, kind, parent_id FROM categories WHERE id = ?', parentId);
+    if (!parent || parent.kind !== c.kind) return 'That main category no longer exists.';
+    if (parent.parent_id !== null) return 'Pick a main category, not a sub-category.';
+    if (categorySubCount(id) > 0) return `${c.name} has its own sub-categories. Move or delete them first.`;
+  }
+  return guard(() =>
+    db.withTransactionSync(() => {
+      db.runSync('UPDATE categories SET parent_id = ? WHERE id = ?', parentId, id);
+      if (parentId !== null) db.runSync('DELETE FROM budgets WHERE category_id = ?', id);
+    }),
+  );
+}
+
+export function hasBudget(categoryId: number): boolean {
+  return !!db.getFirstSync('SELECT 1 FROM budgets WHERE category_id = ?', categoryId);
+}
+
+export function categorySubCount(id: number): number {
+  return db.getFirstSync<{ n: number }>('SELECT COUNT(*) AS n FROM categories WHERE parent_id = ?', id)?.n ?? 0;
 }
 
 export function renameCategory(id: number, name: string): string | null {
@@ -352,9 +424,9 @@ export interface Recurring {
 export function listRecurring(): Recurring[] {
   return db
     .getAllSync<Omit<Recurring, 'active'> & { active: number }>(
-      `SELECT r.id, r.kind, r.amount_paise AS amountPaise, r.category_id AS categoryId, c.name AS categoryName,
+      `SELECT r.id, r.kind, r.amount_paise AS amountPaise, r.category_id AS categoryId, ${FULL_NAME} AS categoryName,
               r.account_id AS accountId, a.name AS accountName, r.day, r.note, r.active
-         FROM recurring r JOIN categories c ON c.id = r.category_id JOIN accounts a ON a.id = r.account_id
+         FROM recurring r JOIN categories c ON c.id = r.category_id ${PARENT_JOIN} JOIN accounts a ON a.id = r.account_id
         ORDER BY r.day, r.id`,
     )
     .map((r) => ({ ...r, active: r.active === 1 }));
@@ -490,9 +562,9 @@ export interface Template { kind: Kind; amountPaise: number; categoryId: number;
 // The entries you repeat most recently, one per distinct combination, for one-tap re-entry.
 export function recentTemplates(kind: Kind, limit = 6): Template[] {
   return db.getAllSync<Template>(
-    `SELECT t.kind, t.amount_paise AS amountPaise, t.category_id AS categoryId, c.name AS categoryName,
+    `SELECT t.kind, t.amount_paise AS amountPaise, t.category_id AS categoryId, ${FULL_NAME} AS categoryName,
             t.account_id AS accountId, t.note, t.tag
-       FROM transactions t JOIN categories c ON c.id = t.category_id
+       FROM transactions t JOIN categories c ON c.id = t.category_id ${PARENT_JOIN}
       WHERE t.kind = ? AND t.note NOT LIKE '%(recurring)' AND t.note NOT LIKE '%(split %'
       GROUP BY t.category_id, t.account_id, t.amount_paise, t.note, t.tag
       ORDER BY MAX(t.id) DESC LIMIT ?`,
@@ -534,10 +606,10 @@ export function listTransactions(monthPrefix?: string): Txn[] {
   const args = monthPrefix ? [`${monthPrefix}%`] : [];
   return db.getAllSync<Txn>(
     `SELECT t.id, t.kind, t.amount_paise AS amountPaise, t.category_id AS categoryId,
-            c.name AS categoryName, t.account_id AS accountId, a.name AS accountName,
+            ${FULL_NAME} AS categoryName, t.account_id AS accountId, a.name AS accountName,
             t.date, t.note, t.tag
        FROM transactions t
-       JOIN categories c ON c.id = t.category_id
+       JOIN categories c ON c.id = t.category_id ${PARENT_JOIN}
        JOIN accounts a ON a.id = t.account_id
        ${where}
       ORDER BY t.date DESC, t.id DESC`,
@@ -558,10 +630,10 @@ export function monthSummary(monthPrefix: string): { incomePaise: number; expens
 
 export function expenseByCategory(monthPrefix: string): { name: string; paise: number }[] {
   return db.getAllSync<{ name: string; paise: number }>(
-    `SELECT c.name AS name, SUM(t.amount_paise) AS paise
-       FROM transactions t JOIN categories c ON c.id = t.category_id
+    `SELECT m.name AS name, SUM(t.amount_paise) AS paise
+       FROM transactions t JOIN categories c ON c.id = t.category_id JOIN categories m ON m.id = COALESCE(c.parent_id, c.id)
       WHERE t.kind = 'expense' AND t.date LIKE ?
-      GROUP BY c.id ORDER BY paise DESC`,
+      GROUP BY m.id ORDER BY paise DESC`,
     `${monthPrefix}%`,
   );
 }
@@ -581,10 +653,10 @@ export interface BudgetRow { categoryId: number; name: string; limitPaise: numbe
 export function budgetRows(monthPrefix: string): BudgetRow[] {
   return db.getAllSync<BudgetRow>(
     `SELECT c.id AS categoryId, c.name AS name, b.limit_paise AS limitPaise,
-            COALESCE((SELECT SUM(t.amount_paise) FROM transactions t
-                       WHERE t.category_id = c.id AND t.kind = 'expense' AND t.date LIKE ?), 0) AS spentPaise
+            COALESCE((SELECT SUM(t.amount_paise) FROM transactions t JOIN categories tc ON tc.id = t.category_id
+                       WHERE COALESCE(tc.parent_id, tc.id) = c.id AND t.kind = 'expense' AND t.date LIKE ?), 0) AS spentPaise
        FROM categories c LEFT JOIN budgets b ON b.category_id = c.id
-      WHERE c.kind = 'expense' ORDER BY c.id`,
+      WHERE c.kind = 'expense' AND c.parent_id IS NULL ORDER BY c.id`,
     `${monthPrefix}%`,
   );
 }
@@ -645,8 +717,8 @@ export function moveGoalMoney(goalId: number, deltaPaise: number, todayIso: stri
 
 function categoryIdByName(kind: Kind, name: string): number | null {
   const row =
-    db.getFirstSync<{ id: number }>('SELECT id FROM categories WHERE kind = ? AND name = ?', kind, name) ??
-    db.getFirstSync<{ id: number }>('SELECT id FROM categories WHERE kind = ? ORDER BY id', kind);
+    db.getFirstSync<{ id: number }>('SELECT id FROM categories WHERE kind = ? AND name = ? AND parent_id IS NULL', kind, name) ??
+    db.getFirstSync<{ id: number }>('SELECT id FROM categories WHERE kind = ? AND parent_id IS NULL ORDER BY id', kind);
   return row?.id ?? null;
 }
 
@@ -671,6 +743,194 @@ export function monthlyTotals(endMonth: string, count: number): { month: string;
     if (m < 1) { m = 12; y--; }
   }
   return out;
+}
+
+// ---------- Reports over any date range (from and to are YYYY-MM-DD, both included) ----------
+export interface NamedAmount { name: string; paise: number }
+export interface MonthTotals { month: string; incomePaise: number; expensePaise: number }
+
+export function rangeSummary(from: string, to: string): { incomePaise: number; expensePaise: number; count: number } {
+  const row = db.getFirstSync<{ income: number | null; expense: number | null; n: number }>(
+    `SELECT SUM(CASE WHEN kind = 'income' THEN amount_paise END) AS income,
+            SUM(CASE WHEN kind = 'expense' THEN amount_paise END) AS expense,
+            COUNT(*) AS n
+       FROM transactions WHERE date BETWEEN ? AND ?`,
+    from, to,
+  );
+  return { incomePaise: row?.income ?? 0, expensePaise: row?.expense ?? 0, count: row?.n ?? 0 };
+}
+
+// Totals per main category; entries filed under a sub-category count towards its main category.
+export function byCategoryRange(kind: Kind, from: string, to: string): (NamedAmount & { categoryId: number; count: number })[] {
+  return db.getAllSync<NamedAmount & { categoryId: number; count: number }>(
+    `SELECT m.id AS categoryId, m.name AS name, SUM(t.amount_paise) AS paise, COUNT(*) AS count
+       FROM transactions t JOIN categories c ON c.id = t.category_id JOIN categories m ON m.id = COALESCE(c.parent_id, c.id)
+      WHERE t.kind = ? AND t.date BETWEEN ? AND ?
+      GROUP BY m.id ORDER BY paise DESC`,
+    kind, from, to,
+  );
+}
+
+// Inside one main category: a row per sub-category, plus one for entries filed under the main category itself.
+export function bySubCategoryRange(mainId: number, from: string, to: string): (NamedAmount & { categoryId: number; count: number; general: boolean })[] {
+  return db
+    .getAllSync<NamedAmount & { categoryId: number; count: number; general: number }>(
+      `SELECT c.id AS categoryId, c.name AS name, SUM(t.amount_paise) AS paise, COUNT(*) AS count, c.parent_id IS NULL AS general
+         FROM transactions t JOIN categories c ON c.id = t.category_id
+        WHERE t.category_id IN ${IN_FAMILY} AND t.date BETWEEN ? AND ?
+        GROUP BY c.id ORDER BY paise DESC`,
+      mainId, mainId, from, to,
+    )
+    .map((r) => ({ ...r, general: r.general === 1 }));
+}
+
+export function expenseByTagRange(from: string, to: string): NamedAmount[] {
+  return db.getAllSync<NamedAmount>(
+    `SELECT tag AS name, SUM(amount_paise) AS paise FROM transactions
+      WHERE kind = 'expense' AND tag <> '' AND date BETWEEN ? AND ? GROUP BY tag ORDER BY paise DESC`,
+    from, to,
+  );
+}
+
+// Income and spending for each month from fromMonth to toMonth (YYYY-MM), oldest first; months with nothing are 0.
+export function monthTotalsBetween(fromMonth: string, toMonth: string, categoryId?: number): MonthTotals[] {
+  const rows = db.getAllSync<{ month: string; income: number | null; expense: number | null }>(
+    `SELECT substr(date, 1, 7) AS month,
+            SUM(CASE WHEN kind = 'income' THEN amount_paise END) AS income,
+            SUM(CASE WHEN kind = 'expense' THEN amount_paise END) AS expense
+       FROM transactions
+      WHERE substr(date, 1, 7) BETWEEN ? AND ? ${categoryId === undefined ? '' : `AND category_id IN ${IN_FAMILY}`}
+      GROUP BY month`,
+    ...(categoryId === undefined ? [fromMonth, toMonth] : [fromMonth, toMonth, categoryId, categoryId]),
+  );
+  const found = new Map(rows.map((r) => [r.month, r]));
+  const out: MonthTotals[] = [];
+  let [y, m] = fromMonth.split('-').map(Number);
+  for (let guardN = 0; guardN < 600; guardN++) {
+    const month = `${y}-${String(m).padStart(2, '0')}`;
+    if (month > toMonth) break;
+    const r = found.get(month);
+    out.push({ month, incomePaise: r?.income ?? 0, expensePaise: r?.expense ?? 0 });
+    m++;
+    if (m > 12) { m = 1; y++; }
+  }
+  return out;
+}
+
+export function transactionsBetween(from: string, to: string, categoryId?: number): Txn[] {
+  return db.getAllSync<Txn>(
+    `SELECT t.id, t.kind, t.amount_paise AS amountPaise, t.category_id AS categoryId,
+            ${FULL_NAME} AS categoryName, t.account_id AS accountId, a.name AS accountName,
+            t.date, t.note, t.tag
+       FROM transactions t
+       JOIN categories c ON c.id = t.category_id ${PARENT_JOIN}
+       JOIN accounts a ON a.id = t.account_id
+      WHERE t.date BETWEEN ? AND ? ${categoryId === undefined ? '' : `AND t.category_id IN ${IN_FAMILY}`}
+      ORDER BY t.date DESC, t.id DESC`,
+    ...(categoryId === undefined ? [from, to] : [from, to, categoryId, categoryId]),
+  );
+}
+
+export interface DebtReport {
+  paidPaise: number; // everything in the 'EMI / Debt' category in the range
+  byDebt: (NamedAmount & { count: number })[]; // ticked debt payments whose expense falls in the range
+  otherPaise: number; // EMI / Debt entries not linked to a debt (typed in by hand)
+  plannedPaise: number; // payments planned for the months in the range
+  plannedPaidPaise: number;
+  unpaid: { name: string; month: string; amountPaise: number }[];
+  planned: { name: string; month: string; amountPaise: number; paid: boolean }[]; // every planned payment in the range
+  stillToPayPaise: number; // all unpaid planned payments, any month
+}
+
+export function debtReport(from: string, to: string): DebtReport {
+  const emi = db.getFirstSync<{ id: number }>("SELECT id FROM categories WHERE kind = 'expense' AND name = 'EMI / Debt' AND parent_id IS NULL");
+  const paid = emi
+    ? db.getFirstSync<{ s: number | null }>(
+        `SELECT SUM(amount_paise) AS s FROM transactions WHERE kind = 'expense' AND category_id IN ${IN_FAMILY} AND date BETWEEN ? AND ?`,
+        emi.id, emi.id, from, to,
+      )?.s ?? 0
+    : 0;
+  const byDebt = db.getAllSync<NamedAmount & { count: number }>(
+    `SELECT d.name AS name, SUM(t.amount_paise) AS paise, COUNT(*) AS count
+       FROM debt_payments p JOIN debts d ON d.id = p.debt_id JOIN transactions t ON t.id = p.txn_id
+      WHERE p.paid = 1 AND t.date BETWEEN ? AND ?
+      GROUP BY d.id ORDER BY paise DESC`,
+    from, to,
+  );
+  // Linked payments filed under another category are still debt payments; count them in the total too.
+  const linkedOutside = emi
+    ? db.getFirstSync<{ s: number | null }>(
+        `SELECT SUM(t.amount_paise) AS s FROM debt_payments p JOIN transactions t ON t.id = p.txn_id
+          WHERE p.paid = 1 AND t.date BETWEEN ? AND ? AND t.category_id NOT IN ${IN_FAMILY}`,
+        from, to, emi.id, emi.id,
+      )?.s ?? 0
+    : byDebt.reduce((s, d) => s + d.paise, 0);
+  const total = paid + linkedOutside;
+  const linked = byDebt.reduce((s, d) => s + d.paise, 0);
+  const planned = db.getAllSync<{ name: string; month: string; amountPaise: number; paid: number }>(
+    `SELECT d.name AS name, p.month, p.amount_paise AS amountPaise, p.paid
+       FROM debt_payments p JOIN debts d ON d.id = p.debt_id
+      WHERE p.month BETWEEN ? AND ? ORDER BY p.month, d.name`,
+    from.slice(0, 7), to.slice(0, 7),
+  );
+  const still = db.getFirstSync<{ s: number | null }>('SELECT SUM(amount_paise) AS s FROM debt_payments WHERE paid = 0')?.s ?? 0;
+  return {
+    paidPaise: total,
+    byDebt,
+    otherPaise: Math.max(0, total - linked),
+    plannedPaise: planned.reduce((s, p) => s + p.amountPaise, 0),
+    plannedPaidPaise: planned.filter((p) => p.paid).reduce((s, p) => s + p.amountPaise, 0),
+    unpaid: planned.filter((p) => !p.paid).map(({ name, month, amountPaise }) => ({ name, month, amountPaise })),
+    planned: planned.map((p) => ({ name: p.name, month: p.month, amountPaise: p.amountPaise, paid: !!p.paid })),
+    stillToPayPaise: still,
+  };
+}
+
+export interface SavingsReport {
+  earnedPaise: number; // income, not counting money taken back out of goals
+  spentPaise: number; // expenses, not counting money put aside in 'Savings'
+  keptPaise: number; // earned - spent
+  putAsidePaise: number; // 'Savings' entries minus money taken out of goals
+  goalInPaise: number;
+  goalOutPaise: number;
+  byGoal: { name: string; inPaise: number; outPaise: number; savedPaise: number; targetPaise: number }[];
+}
+
+export function savingsReport(from: string, to: string): SavingsReport {
+  const sum = rangeSummary(from, to);
+  const savingsCat = db.getFirstSync<{ s: number | null }>(
+    `SELECT SUM(t.amount_paise) AS s FROM transactions t JOIN categories c ON c.id = t.category_id
+       JOIN categories m ON m.id = COALESCE(c.parent_id, c.id)
+      WHERE t.kind = 'expense' AND m.name = 'Savings' AND t.date BETWEEN ? AND ?`,
+    from, to,
+  )?.s ?? 0;
+  const moves = db.getAllSync<{ goalId: number; inP: number | null; outP: number | null }>(
+    `SELECT goal_id AS goalId,
+            SUM(CASE WHEN amount_paise > 0 THEN amount_paise END) AS inP,
+            SUM(CASE WHEN amount_paise < 0 THEN -amount_paise END) AS outP
+       FROM goal_moves WHERE date BETWEEN ? AND ? GROUP BY goal_id`,
+    from, to,
+  );
+  const goalIn = moves.reduce((s, m) => s + (m.inP ?? 0), 0);
+  const goalOut = moves.reduce((s, m) => s + (m.outP ?? 0), 0);
+  const earned = sum.incomePaise - goalOut;
+  const spent = sum.expensePaise - savingsCat;
+  const byId = new Map(moves.map((m) => [m.goalId, m]));
+  return {
+    earnedPaise: earned,
+    spentPaise: spent,
+    keptPaise: earned - spent,
+    putAsidePaise: savingsCat - goalOut,
+    goalInPaise: goalIn,
+    goalOutPaise: goalOut,
+    byGoal: listGoals().map((g) => ({
+      name: g.name,
+      inPaise: byId.get(g.id)?.inP ?? 0,
+      outPaise: byId.get(g.id)?.outP ?? 0,
+      savedPaise: g.savedPaise,
+      targetPaise: g.targetPaise,
+    })),
+  };
 }
 
 // ---------- Backup and restore ----------
@@ -877,8 +1137,8 @@ export interface PendingRecurring { id: number; kind: Kind; amountPaise: number;
 // Active recurring items that have not yet created their entry for the month (their day is still ahead).
 export function pendingRecurring(month: string): PendingRecurring[] {
   return db.getAllSync<PendingRecurring>(
-    `SELECT r.id, r.kind, r.amount_paise AS amountPaise, c.name AS categoryName, r.day, r.note
-       FROM recurring r JOIN categories c ON c.id = r.category_id
+    `SELECT r.id, r.kind, r.amount_paise AS amountPaise, ${FULL_NAME} AS categoryName, r.day, r.note
+       FROM recurring r JOIN categories c ON c.id = r.category_id ${PARENT_JOIN}
       WHERE r.active = 1 AND r.start_month <= ?
         AND NOT EXISTS (SELECT 1 FROM recurring_log l WHERE l.recurring_id = r.id AND l.month = ?)
       ORDER BY r.day, r.id`,
