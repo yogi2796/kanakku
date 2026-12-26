@@ -1,4 +1,5 @@
-// Splitting a bill you paid with friends: your share is spending, theirs is money they owe you.
+
+import { tr } from './i18n';// Splitting a bill you paid with friends: your share is spending, theirs is money they owe you.
 // No database here, so it is easy to test.
 
 export interface SplitShares { mePaise: number; friendsPaise: number[] }
@@ -20,15 +21,15 @@ export function equalSplit(totalPaise: number, friends: number, includeMe: boole
 // Typed shares: you pay what the friends do not. Returns an error message when they come to more than the total.
 export function customSplit(totalPaise: number, friendsPaise: number[]): SplitShares | string {
   const sum = friendsPaise.reduce((s, p) => s + p, 0);
-  if (friendsPaise.some((p) => p <= 0)) return 'Give every friend an amount.';
-  if (sum > totalPaise) return 'The friends’ shares come to more than the total.';
+  if (friendsPaise.some((p) => p <= 0)) return tr('Give every friend an amount.');
+  if (sum > totalPaise) return tr('The friends’ shares come to more than the total.');
   return { mePaise: totalPaise - sum, friendsPaise };
 }
 
 // "Ravi", "Ravi and Priya", "Ravi, Priya and 2 others".
 export function namesText(names: string[]): string {
   if (names.length <= 1) return names[0] ?? '';
-  if (names.length === 2) return `${names[0]} and ${names[1]}`;
-  if (names.length === 3) return `${names[0]}, ${names[1]} and ${names[2]}`;
-  return `${names[0]}, ${names[1]} and ${names.length - 2} others`;
+  if (names.length === 2) return tr('{v} and {v2}', { v: names[0], v2: names[1] });
+  if (names.length === 3) return tr('{v}, {v2} and {v3}', { v: names[0], v2: names[1], v3: names[2] });
+  return tr('{v}, {v2} and {v3} others', { v: names[0], v2: names[1], v3: names.length - 2 });
 }

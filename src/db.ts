@@ -2,7 +2,8 @@ import * as SQLite from 'expo-sqlite';
 import { nextDueDate } from './bills';
 import { FlowItem, ForecastInput, monthEndOf } from './forecast';
 import { addMonths, goalPlan } from './goals';
-import { rupees } from './format';
+import { rupees } from './format';
+import { tr } from './i18n';
 
 // Money is stored as whole paise (integer) so totals never drift.
 export type Kind = 'income' | 'expense';
@@ -21,6 +22,7 @@ export interface Txn {
   date: string; // YYYY-MM-DD
   note: string;
   tag: string;
+  hasReceipt?: number; // 1 when the entry has a receipt photo
 }
 
 const db = SQLite.openDatabaseSync('incometracker.db');
@@ -75,7 +77,7 @@ function addSubCategories(): void {
 }
 
 // Bump this whenever the tables change. A database with a lower number gets a safety copy, then the upgrade.
-export const SCHEMA_VERSION = 10;
+export const SCHEMA_VERSION = 11;
 
 export function schemaVersion(): number {
   return db.getFirstSync<{ user_version: number }>('PRAGMA user_version')?.user_version ?? 0;
@@ -265,6 +267,8 @@ function applySchema(): void {
   addColumnIfMissing('goals', 'closed_at', 'TEXT');
   // v10: money lent as a friend's share of a bill you paid points at that split.
   addColumnIfMissing('lent', 'split_id', 'INTEGER');
+  // v11: an entry can have a receipt photo (the address of a file in the app's receipts folder).
+  addColumnIfMissing('transactions', 'receipt', 'TEXT');
   widenRecurringDayLimit();
   addSubCategories();
   seedDefaults();
@@ -403,19 +407,19 @@ function guard(fn: () => void): string | null {
     return null;
   } catch (e) {
     const msg = String(e);
-    if (msg.includes('UNIQUE')) return 'That name already exists.';
-    return 'Something went wrong. Please try again.';
+    if (msg.includes('UNIQUE')) return tr('That name already exists.');
+    return tr('Something went wrong. Please try again.');
   }
 }
 
 // parentId makes it a sub-category of that main category.
 export function addCategory(name: string, kind: Kind, parentId: number | null = null): string | null {
   const n = name.trim();
-  if (!n) return 'Enter a name.';
+  if (!n) return tr('Enter a name.');
   if (parentId !== null) {
     const parent = db.getFirstSync<{ kind: Kind; parent_id: number | null }>('SELECT kind, parent_id FROM categories WHERE id = ?', parentId);
-    if (!parent || parent.kind !== kind) return 'That main category no longer exists.';
-    if (parent.parent_id !== null) return 'A sub-category cannot have its own sub-categories.';
+    if (!parent || parent.kind !== kind) return tr('That main category no longer exists.');
+    if (parent.parent_id !== null) return tr('A sub-category cannot have its own sub-categories.');
   }
   return guard(() => db.runSync('INSERT INTO categories (name, kind, parent_id) VALUES (?, ?, ?)', n, kind, parentId));
 }
@@ -425,14 +429,14 @@ export function addCategory(name: string, kind: Kind, parentId: number | null = 
 // and a budget only exists on main categories, so a main category's budget is removed when it moves under one.
 export function moveCategory(id: number, parentId: number | null): string | null {
   const c = db.getFirstSync<{ name: string; kind: Kind; parent_id: number | null }>('SELECT name, kind, parent_id FROM categories WHERE id = ?', id);
-  if (!c) return 'That category no longer exists.';
+  if (!c) return tr('That category no longer exists.');
   if (c.parent_id === parentId) return null;
   if (parentId !== null) {
-    if (parentId === id) return 'A category cannot go under itself.';
+    if (parentId === id) return tr('A category cannot go under itself.');
     const parent = db.getFirstSync<{ name: string; kind: Kind; parent_id: number | null }>('SELECT name, kind, parent_id FROM categories WHERE id = ?', parentId);
-    if (!parent || parent.kind !== c.kind) return 'That main category no longer exists.';
-    if (parent.parent_id !== null) return 'Pick a main category, not a sub-category.';
-    if (categorySubCount(id) > 0) return `${c.name} has its own sub-categories. Move or delete them first.`;
+    if (!parent || parent.kind !== c.kind) return tr('That main category no longer exists.');
+    if (parent.parent_id !== null) return tr('Pick a main category, not a sub-category.');
+    if (categorySubCount(id) > 0) return tr('{name} has its own sub-categories. Move or delete them first.', { name: c.name });
   }
   return guard(() =>
     db.withTransactionSync(() => {
@@ -452,7 +456,7 @@ export function categorySubCount(id: number): number {
 
 export function renameCategory(id: number, name: string): string | null {
   const n = name.trim();
-  if (!n) return 'Enter a name.';
+  if (!n) return tr('Enter a name.');
   return guard(() => db.runSync('UPDATE categories SET name = ? WHERE id = ?', n, id));
 }
 
@@ -469,13 +473,13 @@ export function deleteCategory(id: number): void {
 
 export function addAccount(name: string): string | null {
   const n = name.trim();
-  if (!n) return 'Enter a name.';
+  if (!n) return tr('Enter a name.');
   return guard(() => db.runSync('INSERT INTO accounts (name) VALUES (?)', n));
 }
 
 export function renameAccount(id: number, name: string): string | null {
   const n = name.trim();
-  if (!n) return 'Enter a name.';
+  if (!n) return tr('Enter a name.');
   return guard(() => db.runSync('UPDATE accounts SET name = ? WHERE id = ?', n, id));
 }
 
@@ -603,11 +607,49 @@ export interface TxnInput {
   tag?: string;
 }
 
-export function addTransaction(t: TxnInput): void {
-  db.runSync(
+export function addTransaction(t: TxnInput): number {
+  return Number(db.runSync(
     'INSERT INTO transactions (kind, amount_paise, category_id, account_id, date, note, tag) VALUES (?, ?, ?, ?, ?, ?, ?)',
     t.kind, t.amountPaise, t.categoryId, t.accountId, t.date, t.note, (t.tag ?? '').trim(),
-  );
+  ).lastInsertRowId);
+}
+
+// ---------- Receipt photos ----------
+export function getReceipt(txnId: number): string | null {
+  return db.getFirstSync<{ r: string | null }>('SELECT receipt AS r FROM transactions WHERE id = ?', txnId)?.r ?? null;
+}
+
+export function setReceipt(txnId: number, uri: string | null): void {
+  db.runSync('UPDATE transactions SET receipt = ? WHERE id = ?', uri, txnId);
+}
+
+/** Ids of the entries that have a receipt photo (for the camera mark in lists). */
+export function entriesWithReceipts(): Set<number> {
+  return new Set(db.getAllSync<{ id: number }>('SELECT id FROM transactions WHERE receipt IS NOT NULL').map((r) => r.id));
+}
+
+export function receiptsInUse(): string[] {
+  return db.getAllSync<{ r: string }>('SELECT receipt AS r FROM transactions WHERE receipt IS NOT NULL').map((x) => x.r);
+}
+
+// Entries from a bank statement, saved all-or-nothing. Returns their ids so the import can be undone.
+export function addImportedEntries(entries: TxnInput[]): number[] {
+  const ids: number[] = [];
+  db.withTransactionSync(() => {
+    for (const t of entries) {
+      const r = db.runSync(
+        'INSERT INTO transactions (kind, amount_paise, category_id, account_id, date, note, tag) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        t.kind, t.amountPaise, t.categoryId, t.accountId, t.date, t.note, (t.tag ?? '').trim(),
+      );
+      ids.push(Number(r.lastInsertRowId));
+    }
+  });
+  return ids;
+}
+
+/** Removes entries added by an import (Undo). Entries linked to debts or goals are handled as by deleteTransaction. */
+export function deleteImportedEntries(ids: number[]): void {
+  for (const id of ids) deleteTransaction(id);
 }
 
 // One bill shared between several categories: the parts must add up to the total. Saved all-or-nothing.
@@ -616,10 +658,10 @@ export function addSplitTransactions(
   parts: { categoryId: number; amountPaise: number }[],
   totalPaise: number,
 ): string | null {
-  if (parts.length < 2) return 'Add at least two parts.';
-  if (parts.some((p) => !Number.isInteger(p.amountPaise) || p.amountPaise <= 0)) return 'Every part needs an amount.';
+  if (parts.length < 2) return tr('Add at least two parts.');
+  if (parts.some((p) => !Number.isInteger(p.amountPaise) || p.amountPaise <= 0)) return tr('Every part needs an amount.');
   const sum = parts.reduce((a, p) => a + p.amountPaise, 0);
-  if (sum !== totalPaise) return 'The parts must add up to the total.';
+  if (sum !== totalPaise) return tr('The parts must add up to the total.');
   const n = parts.length;
   db.withTransactionSync(() => {
     parts.forEach((p, i) => {
@@ -691,7 +733,7 @@ export function listTransactions(monthPrefix?: string): Txn[] {
   return db.getAllSync<Txn>(
     `SELECT t.id, t.kind, t.amount_paise AS amountPaise, t.category_id AS categoryId,
             ${FULL_NAME} AS categoryName, t.account_id AS accountId, a.name AS accountName,
-            t.date, t.note, t.tag
+            t.date, t.note, t.tag, (t.receipt IS NOT NULL) AS hasReceipt
        FROM transactions t
        JOIN categories c ON c.id = t.category_id ${PARENT_JOIN}
        JOIN accounts a ON a.id = t.account_id
@@ -745,6 +787,33 @@ export function budgetRows(monthPrefix: string): BudgetRow[] {
   );
 }
 
+/** The main category of a category (itself when it is a main category). */
+export function mainCategoryOf(categoryId: number): number {
+  const r = db.getFirstSync<{ id: number }>('SELECT COALESCE(parent_id, id) AS id FROM categories WHERE id = ?', categoryId);
+  return r?.id ?? categoryId;
+}
+
+/** Budget and spending this month for the main categories of the given categories (for spending alerts). */
+export function budgetFacts(categoryIds: number[], monthPrefix: string): BudgetRow[] {
+  const mains = new Set(categoryIds.map(mainCategoryOf));
+  return budgetRows(monthPrefix).filter((r) => mains.has(r.categoryId));
+}
+
+/** Amounts of the expenses in a main category (and its sub-categories) dated from `since` to `until`. */
+export function expenseAmountsIn(mainCategoryId: number, since: string, until: string): number[] {
+  return db
+    .getAllSync<{ a: number }>(
+      `SELECT t.amount_paise AS a FROM transactions t JOIN categories c ON c.id = t.category_id
+        WHERE t.kind = 'expense' AND COALESCE(c.parent_id, c.id) = ? AND t.date >= ? AND t.date <= ?`,
+      mainCategoryId, since, until,
+    )
+    .map((r) => r.a);
+}
+
+export function categoryName(categoryId: number): string {
+  return db.getFirstSync<{ name: string }>('SELECT name FROM categories WHERE id = ?', categoryId)?.name ?? '';
+}
+
 export function setBudget(categoryId: number, limitPaise: number | null): void {
   if (limitPaise === null) db.runSync('DELETE FROM budgets WHERE category_id = ?', categoryId);
   else
@@ -790,8 +859,8 @@ export function listGoals(today?: string): Goal[] {
 
 export function addGoal(name: string, targetPaise: number, opts: GoalOpts = {}): string | null {
   const n = name.trim();
-  if (!n) return 'Enter a name.';
-  if (opts.targetMonth && targetPaise <= 0) return 'Enter a target amount to save by a month.';
+  if (!n) return tr('Enter a name.');
+  if (opts.targetMonth && targetPaise <= 0) return tr('Enter a target amount to save by a month.');
   return guard(() =>
     db.runSync(
       'INSERT INTO goals (name, target_paise, target_month, icon, color) VALUES (?, ?, ?, ?, ?)',
@@ -807,11 +876,11 @@ export function goalIdByName(name: string): number | null {
 // Options left out keep their current value.
 export function updateGoal(id: number, name: string, targetPaise: number, opts: GoalOpts = {}): string | null {
   const n = name.trim();
-  if (!n) return 'Enter a name.';
+  if (!n) return tr('Enter a name.');
   const cur = db.getFirstSync<{ target_month: string | null; icon: string; color: string }>('SELECT target_month, icon, color FROM goals WHERE id = ?', id);
-  if (!cur) return 'That goal no longer exists.';
+  if (!cur) return tr('That goal no longer exists.');
   const month = opts.targetMonth === undefined ? cur.target_month : opts.targetMonth;
-  if (month && targetPaise <= 0) return 'Enter a target amount to save by a month.';
+  if (month && targetPaise <= 0) return tr('Enter a target amount to save by a month.');
   return guard(() =>
     db.runSync(
       'UPDATE goals SET name = ?, target_paise = ?, target_month = ?, icon = ?, color = ? WHERE id = ?',
@@ -830,13 +899,13 @@ export function setGoalClosed(id: number, closedAt: string | null): void {
 // Returns an error message, or null on success.
 export function moveGoalMoney(goalId: number, deltaPaise: number, date: string, accountId: number | null = null): string | null {
   const goal = listGoals().find((g) => g.id === goalId);
-  if (!goal) return 'That goal no longer exists.';
-  if (deltaPaise === 0) return 'Enter an amount.';
-  if (deltaPaise < 0 && -deltaPaise > goal.savedPaise) return `Only ${rupees(goal.savedPaise)} is saved in this goal.`;
+  if (!goal) return tr('That goal no longer exists.');
+  if (deltaPaise === 0) return tr('Enter an amount.');
+  if (deltaPaise < 0 && -deltaPaise > goal.savedPaise) return tr('Only {savedPaise} is saved in this goal.', { savedPaise: rupees(goal.savedPaise) });
   const kind: Kind = deltaPaise > 0 ? 'expense' : 'income';
   const catId = categoryIdByName(kind, deltaPaise > 0 ? 'Savings' : 'Other income');
   const accId = accountId ?? firstAccountId();
-  if (catId === null || accId === null) return 'Add a category and an account first.';
+  if (catId === null || accId === null) return tr('Add a category and an account first.');
   db.withTransactionSync(() => {
     const t = db.runSync(
       'INSERT INTO transactions (kind, amount_paise, category_id, account_id, date, note) VALUES (?, ?, ?, ?, ?, ?)',
@@ -971,7 +1040,7 @@ export function transactionsBetween(from: string, to: string, categoryId?: numbe
   return db.getAllSync<Txn>(
     `SELECT t.id, t.kind, t.amount_paise AS amountPaise, t.category_id AS categoryId,
             ${FULL_NAME} AS categoryName, t.account_id AS accountId, a.name AS accountName,
-            t.date, t.note, t.tag
+            t.date, t.note, t.tag, (t.receipt IS NOT NULL) AS hasReceipt
        FROM transactions t
        JOIN categories c ON c.id = t.category_id ${PARENT_JOIN}
        JOIN accounts a ON a.id = t.account_id
@@ -1103,13 +1172,13 @@ export function importAll(json: string): string | null {
   try {
     data = JSON.parse(json);
   } catch {
-    return 'This file is not a valid backup.';
+    return tr('This file is not a valid backup.');
   }
-  if (data.app !== 'IncomeTracker' || !data.tables) return 'This file is not a Kanakku backup.';
+  if (data.app !== 'IncomeTracker' || !data.tables) return tr('This file is not a Kanakku backup.');
   for (const t of BACKUP_TABLES) {
     if (!Array.isArray(data.tables[t])) {
       if (OPTIONAL_TABLES.includes(t)) data.tables[t] = [];
-      else return `The backup is missing "${t}".`;
+      else return tr('The backup is missing "{t}".', { t: t });
     }
   }
   try {
@@ -1127,7 +1196,7 @@ export function importAll(json: string): string | null {
       }
     });
   } catch {
-    return 'The backup could not be restored. Your current data was left unchanged.';
+    return tr('The backup could not be restored. Your current data was left unchanged.');
   }
   return null;
 }
@@ -1296,7 +1365,7 @@ export function setOpeningBalance(accountId: number, paise: number): void {
 }
 
 export function addTransfer(t: { fromId: number; toId: number; amountPaise: number; date: string; note: string }): string | null {
-  if (t.fromId === t.toId) return 'Choose two different accounts.';
+  if (t.fromId === t.toId) return tr('Choose two different accounts.');
   db.runSync(
     'INSERT INTO transfers (from_account, to_account, amount_paise, date, note) VALUES (?, ?, ?, ?, ?)',
     t.fromId, t.toId, t.amountPaise, t.date, t.note,
@@ -1528,9 +1597,9 @@ export function listBillPayments(billId: number): BillPayment[] {
 }
 
 function checkBill(b: BillInput): string | null {
-  if (!b.name.trim()) return 'Enter a name.';
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(b.nextDue)) return 'Pick the next due date.';
-  if (!b.variable && b.amountPaise <= 0) return 'Enter the amount.';
+  if (!b.name.trim()) return tr('Enter a name.');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(b.nextDue)) return tr('Pick the next due date.');
+  if (!b.variable && b.amountPaise <= 0) return tr('Enter the amount.');
   return null;
 }
 
@@ -1582,7 +1651,7 @@ function billCategory(categoryId: number | null): number | null {
 // Pays the bill that is due now: adds an expense (when addEntry), keeps the payment in the history and moves
 // the due date on by one period. Returns the payment id, or an error message.
 export function payBill(id: number, amountPaise: number, paidOn: string, accountId: number | null, addEntry = true): number | string {
-  if (amountPaise <= 0) return 'Enter the amount paid.';
+  if (amountPaise <= 0) return tr('Enter the amount paid.');
   let out: number | string = 'Bill not found.';
   db.withTransactionSync(() => {
     const b = db.getFirstSync<{ name: string; freq: string; next_due: string; anchor_day: number; category_id: number | null; account_id: number | null; variable: number }>(
@@ -1695,7 +1764,7 @@ export function forecastInput(today: string): ForecastInput {
   // money lent out that is due back between today and the month end
   for (const l of listLent()) {
     if (l.outstandingPaise > 0 && l.dueDate && l.dueDate >= today && l.dueDate <= monthEnd) {
-      items.push({ date: l.dueDate, label: `${l.person} (lent)`, amountPaise: l.outstandingPaise, dir: 'in', source: 'lent', mainCategoryId: null });
+      items.push({ date: l.dueDate, label: tr('{person} (lent)', { person: l.person }), amountPaise: l.outstandingPaise, dir: 'in', source: 'lent', mainCategoryId: null });
     }
   }
 
@@ -1768,10 +1837,10 @@ export function lentPeople(): { person: string; phone: string }[] {
 }
 
 function checkLent(l: LentInput): string | null {
-  if (!l.person.trim()) return 'Enter who you lent it to.';
-  if (l.amountPaise <= 0) return 'Enter the amount.';
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(l.date)) return 'Pick the date you lent it.';
-  if (l.dueDate && l.dueDate < l.date) return 'The date it is due back is before the date you lent it.';
+  if (!l.person.trim()) return tr('Enter who you lent it to.');
+  if (l.amountPaise <= 0) return tr('Enter the amount.');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(l.date)) return tr('Pick the date you lent it.');
+  if (l.dueDate && l.dueDate < l.date) return tr('The date it is due back is before the date you lent it.');
   return null;
 }
 
@@ -1788,7 +1857,7 @@ export function updateLent(id: number, l: LentInput): string | null {
   const err = checkLent(l);
   if (err) return err;
   const repaid = db.getFirstSync<{ s: number | null }>('SELECT SUM(amount_paise) AS s FROM lent_repayments WHERE lent_id = ?', id)?.s ?? 0;
-  if (l.amountPaise < repaid) return `More than that has already been paid back (${(repaid / 100).toLocaleString('en-IN')}).`;
+  if (l.amountPaise < repaid) return tr('More than that has already been paid back ({toLocaleString}).', { toLocaleString: (repaid / 100).toLocaleString('en-IN') });
   db.runSync(
     'UPDATE lent SET person = ?, phone = ?, amount_paise = ?, date = ?, due_date = ?, account_id = ?, note = ? WHERE id = ?',
     l.person.trim(), l.phone.trim(), l.amountPaise, l.date, l.dueDate, l.accountId, l.note.trim(), id,
@@ -1805,10 +1874,10 @@ export function deleteLent(id: number): void {
 
 // Records money paid back. More than is still owed is refused.
 export function addRepayment(lentId: number, amountPaise: number, date: string, accountId: number | null, note = ''): number | string {
-  if (amountPaise <= 0) return 'Enter the amount paid back.';
+  if (amountPaise <= 0) return tr('Enter the amount paid back.');
   const l = listLent().find((x) => x.id === lentId);
-  if (!l) return 'Not found.';
-  if (amountPaise > l.outstandingPaise) return `Only ${(l.outstandingPaise / 100).toLocaleString('en-IN')} is still owed.`;
+  if (!l) return tr('Not found.');
+  if (amountPaise > l.outstandingPaise) return tr('Only {toLocaleString} is still owed.', { toLocaleString: (l.outstandingPaise / 100).toLocaleString('en-IN') });
   return db.runSync(
     'INSERT INTO lent_repayments (lent_id, amount_paise, date, account_id, note) VALUES (?, ?, ?, ?, ?)',
     lentId, amountPaise, date, accountId, note.trim(),
@@ -1883,14 +1952,14 @@ export interface SplitInfo {
 }
 
 export function addFriendSplit(s: FriendSplitInput): number | string {
-  if (s.friends.length === 0) return 'Add at least one friend.';
+  if (s.friends.length === 0) return tr('Add at least one friend.');
   const names = s.friends.map((f) => f.person.trim());
-  if (names.some((n) => !n)) return 'Give every friend a name.';
-  if (new Set(names.map((n) => n.toLowerCase())).size !== names.length) return 'A friend is in the list twice.';
-  if (s.friends.some((f) => f.amountPaise <= 0)) return 'Give every friend an amount.';
-  if (s.mePaise < 0 || s.mePaise + s.friends.reduce((t, f) => t + f.amountPaise, 0) !== s.totalPaise) return 'The shares do not add up to the total.';
+  if (names.some((n) => !n)) return tr('Give every friend a name.');
+  if (new Set(names.map((n) => n.toLowerCase())).size !== names.length) return tr('A friend is in the list twice.');
+  if (s.friends.some((f) => f.amountPaise <= 0)) return tr('Give every friend an amount.');
+  if (s.mePaise < 0 || s.mePaise + s.friends.reduce((t, f) => t + f.amountPaise, 0) !== s.totalPaise) return tr('The shares do not add up to the total.');
   const cat = db.getFirstSync<{ name: string; kind: Kind }>('SELECT name, kind FROM categories WHERE id = ?', s.categoryId);
-  if (!cat || cat.kind !== 'expense') return 'Pick a spending category.';
+  if (!cat || cat.kind !== 'expense') return tr('Pick a spending category.');
   const title = s.note.trim() || cat.name;
   let splitId = 0;
   db.withTransactionSync(() => {

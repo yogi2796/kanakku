@@ -20,7 +20,7 @@ export default function ToastHost() {
         Animated.timing(opacity, { toValue: 1, duration: 150, useNativeDriver: true }).start();
         timer.id = setTimeout(() => {
           Animated.timing(opacity, { toValue: 0, duration: 300, useNativeDriver: true }).start(() => setVisible(false));
-        }, a ? 4500 : 2200);
+        }, a ? 4500 : m.length > 60 ? 4500 : 2200); // longer messages (such as spending alerts) stay longer
       }),
     [opacity, timer],
   );

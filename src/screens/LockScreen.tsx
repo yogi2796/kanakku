@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import * as LocalAuthentication from 'expo-local-authentication';
 import { PIN_LENGTH, biometricEnabled, checkPin, clearFailures, lockoutRemainingMs, recordFailure, triesLeft } from '../pin';
 import { colors } from '../theme';
+import { tr } from '../i18n';
 
 export default function LockScreen({ onUnlock }: { onUnlock: () => void }) {
   const [value, setValue] = useState('');
@@ -53,8 +54,8 @@ export default function LockScreen({ onUnlock }: { onUnlock: () => void }) {
   const seconds = Math.ceil(remaining / 1000);
   return (
     <View style={styles.screen}>
-      <Text style={styles.title}>Kanakku</Text>
-      <Text style={styles.sub}>Enter your PIN</Text>
+      <Text style={styles.title}>{tr('Kanakku')}</Text>
+      <Text style={styles.sub}>{tr('Enter your PIN')}</Text>
       <TextInput
         style={styles.input}
         value={value}
@@ -67,15 +68,15 @@ export default function LockScreen({ onUnlock }: { onUnlock: () => void }) {
         textAlign="center"
       />
       {waiting ? (
-        <Text style={styles.wrong}>Too many wrong tries. Wait {seconds >= 60 ? `${Math.ceil(seconds / 60)} min` : `${seconds} s`}.</Text>
+        <Text style={styles.wrong}>{tr('Too many wrong tries. Wait {v}.', { v: seconds >= 60 ? tr('{ceil} min', { ceil: Math.ceil(seconds / 60) }) : `${seconds} s` })}</Text>
       ) : wrong ? (
         <Text style={styles.wrong}>
-          Wrong PIN.{triesLeft() > 0 ? ` ${triesLeft()} ${triesLeft() === 1 ? 'try' : 'tries'} left before a wait.` : ''}
+          {tr('Wrong PIN.{v}', { v: triesLeft() > 0 ? tr(' {triesLeft} {v} left before a wait.', { triesLeft: triesLeft(), v: triesLeft() === 1 ? 'try' : 'tries' }) : '' })}
         </Text>
       ) : null}
       {bio && !waiting ? (
         <Pressable onPress={() => void tryFingerprint()}>
-          <Text style={styles.link}>Use fingerprint</Text>
+          <Text style={styles.link}>{tr('Use fingerprint')}</Text>
         </Pressable>
       ) : null}
     </View>

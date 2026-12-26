@@ -38,6 +38,7 @@ import { previousMonth } from '../summary';
 import { goalLook, goalPlan } from '../goals';
 import { planLine } from './GoalsScreen';
 import { colors } from '../theme';
+import { tr } from '../i18n';
 
 export default function HomeScreen() {
   const navigation = useNavigation();
@@ -136,31 +137,31 @@ export default function HomeScreen() {
 
         <View style={shared.hero}>
           <View style={shared.spread}>
-            <Text style={shared.heroLabel}>Left this month</Text>
+            <Text style={shared.heroLabel}>{tr('Left this month')}</Text>
             {overspent ? (
               <View style={styles.heroChip}>
                 <Ionicons name="alert-circle" size={13} color="#ffffff" />
-                <Text style={styles.heroChipText}>Overspent</Text>
+                <Text style={styles.heroChipText}>{tr('Overspent')}</Text>
               </View>
             ) : null}
           </View>
           <Text style={shared.heroAmount} numberOfLines={1} adjustsFontSizeToFit>{rupees(left)}</Text>
           <ProgressBar pct={spentPct ?? 0} height={6} color={overspent ? '#fecaca' : '#ffffff'} trackColor={shared.heroTrack.backgroundColor} />
           <Text style={shared.heroCaption}>
-            {spentPct === null ? 'Add your income to see how much of it you have spent.' : `You have spent ${spentPct}% of your income.`}
+            {spentPct === null ? tr('Add your income to see how much of it you have spent.') : tr('You have spent {spentPct}% of your income.', { spentPct: spentPct })}
           </Text>
           <View style={shared.statRow}>
             <View style={shared.stat}>
               <View style={shared.statIcon}><Ionicons name="arrow-down" size={16} color={colors.income} /></View>
               <View style={styles.flex}>
-                <Text style={shared.statLabel}>Income</Text>
+                <Text style={shared.statLabel}>{tr('Income')}</Text>
                 <Text style={shared.statValue} numberOfLines={1} adjustsFontSizeToFit>{rupees(sum.incomePaise)}</Text>
               </View>
             </View>
             <View style={shared.stat}>
               <View style={shared.statIcon}><Ionicons name="arrow-up" size={16} color={colors.expense} /></View>
               <View style={styles.flex}>
-                <Text style={shared.statLabel}>Spent</Text>
+                <Text style={shared.statLabel}>{tr('Spent')}</Text>
                 <Text style={shared.statValue} numberOfLines={1} adjustsFontSizeToFit>{rupees(sum.expensePaise)}</Text>
               </View>
             </View>
@@ -173,10 +174,10 @@ export default function HomeScreen() {
               <View style={shared.listRow}>
                 <IconBubble name="trophy-outline" color="#4a2a9c" />
                 <View style={styles.flex}>
-                  <Text style={shared.rowName}>Your {Number(nowMonth.slice(0, 4)) - 1} in review is ready</Text>
-                  <Text style={shared.rowSub}>The whole year on one card: what you kept, your best month, where it went.</Text>
+                  <Text style={shared.rowName}>{tr('Your {v} in review is ready', { v: Number(nowMonth.slice(0, 4)) - 1 })}</Text>
+                  <Text style={shared.rowSub}>{tr('The whole year on one card: what you kept, your best month, where it went.')}</Text>
                 </View>
-                <Pressable hitSlop={10} onPress={() => { setSetting('year_seen', String(Number(nowMonth.slice(0, 4)) - 1)); setYearNudge(false); }} accessibilityLabel="Dismiss">
+                <Pressable hitSlop={10} onPress={() => { setSetting('year_seen', String(Number(nowMonth.slice(0, 4)) - 1)); setYearNudge(false); }} accessibilityLabel={tr('Dismiss')}>
                   <Ionicons name="close" size={18} color={colors.muted} />
                 </Pressable>
               </View>
@@ -190,13 +191,13 @@ export default function HomeScreen() {
               <View style={shared.listRow}>
                 <IconBubble name="sparkles-outline" color={colors.accent} />
                 <View style={styles.flex}>
-                  <Text style={shared.rowName}>Your {monthLabel(previousMonth(nowMonth)).split(' ')[0]} summary is ready</Text>
-                  <Text style={shared.rowSub}>See how the month went, and share it as a picture.</Text>
+                  <Text style={shared.rowName}>{tr('Your {v} summary is ready', { v: monthLabel(previousMonth(nowMonth)).split(' ')[0] })}</Text>
+                  <Text style={shared.rowSub}>{tr('See how the month went, and share it as a picture.')}</Text>
                 </View>
                 <Pressable
                   hitSlop={10}
                   onPress={() => { setSetting('summary_seen', previousMonth(nowMonth)); setRecapNudge(false); }}
-                  accessibilityLabel="Dismiss"
+                  accessibilityLabel={tr('Dismiss')}
                 >
                   <Ionicons name="close" size={18} color={colors.muted} />
                 </Pressable>
@@ -211,14 +212,14 @@ export default function HomeScreen() {
 
         {alerts.length > 0 ? (
           <Panel accent={colors.expense}>
-            <SectionHeader icon="warning-outline" color={colors.expense} title="Budget alerts" />
+            <SectionHeader icon="warning-outline" color={colors.expense} title={tr('Budget alerts')} />
             {alerts.map((b) => {
               const over = b.spentPaise > (b.limitPaise ?? 0);
               return (
                 <View key={b.categoryId} style={shared.spread}>
                   <Text style={shared.rowName}>{b.name}</Text>
                   <Text style={[shared.rowAmt, over && { color: colors.expense }]}>
-                    {rupees(b.spentPaise)} of {rupees(b.limitPaise ?? 0)}
+                    {tr('{spentPaise} of {rupees}', { spentPaise: rupees(b.spentPaise), rupees: rupees(b.limitPaise ?? 0) })}
                   </Text>
                 </View>
               );
@@ -228,7 +229,7 @@ export default function HomeScreen() {
 
         {isNow && (upcoming.length > 0 || bills.length > 0 || thisMonthDebts || nextDebts) ? (
           <Panel>
-            <SectionHeader icon="calendar-outline" color={colors.accent} title="Coming up" />
+            <SectionHeader icon="calendar-outline" color={colors.accent} title={tr('Coming up')} />
             {bills.map((b) => {
               const look = billLook(b.name, b.kind);
               const overdue = b.nextDue < todayIso();
@@ -250,7 +251,7 @@ export default function HomeScreen() {
                   <IconBubble round name="repeat" color={c} />
                   <View style={styles.flex}>
                     <Text style={shared.rowName} numberOfLines={1}>{r.note || r.categoryName}</Text>
-                    <Text style={shared.rowSub}>Day {r.day}</Text>
+                    <Text style={shared.rowSub}>{tr('Day {day}', { day: r.day })}</Text>
                   </View>
                   <Text style={[shared.rowAmt, { color: c }]}>{r.kind === 'income' ? '+' : '-'}{rupees(r.amountPaise)}</Text>
                 </View>
@@ -263,7 +264,7 @@ export default function HomeScreen() {
                     <IconBubble round name="trending-down" color={colors.expense} />
                     <View style={styles.flex}>
                       <Text style={shared.rowName} numberOfLines={1}>{i.name}</Text>
-                      <Text style={shared.rowSub}>Debt payment</Text>
+                      <Text style={shared.rowSub}>{tr('Debt payment')}</Text>
                     </View>
                     <Text style={[shared.rowAmt, { color: colors.expense }]}>{rupees(i.amountPaise)}</Text>
                   </View>
@@ -273,7 +274,7 @@ export default function HomeScreen() {
               <Pressable style={shared.listRow} onPress={() => goTo('Debts')}>
                 <IconBubble round name="trending-down" color={colors.expense} />
                 <View style={styles.flex}>
-                  <Text style={shared.rowName}>Next debt payment</Text>
+                  <Text style={shared.rowName}>{tr('Next debt payment')}</Text>
                   <Text style={shared.rowSub}>{monthLabel(nextDebts.month)}</Text>
                 </View>
                 <Text style={[shared.rowAmt, { color: colors.expense }]}>
@@ -286,12 +287,12 @@ export default function HomeScreen() {
 
         {crash && crash.at ? (
           <Panel accent={colors.expense}>
-            <SectionHeader icon="bug-outline" color={colors.expense} title="The app stopped unexpectedly" />
-            <Text style={shared.rowName}>It closed on {crash.at.slice(0, 10)}. Your entries are safe, but please save a backup now.</Text>
+            <SectionHeader icon="bug-outline" color={colors.expense} title={tr('The app stopped unexpectedly')} />
+            <Text style={shared.rowName}>{tr('It closed on {slice}. Your entries are safe, but please save a backup now.', { slice: crash.at.slice(0, 10) })}</Text>
             <Text style={styles.nudgeText} selectable>{crash.message}</Text>
             <View style={styles.linkRow}>
-              <Pressable style={styles.flex} onPress={() => goTo('Settings')} hitSlop={10}><Text style={styles.linkText}>Open Settings</Text></Pressable>
-              <Pressable style={styles.flex} onPress={() => { clearLastCrash(); setCrash(null); }} hitSlop={10}><Text style={styles.linkText}>Dismiss</Text></Pressable>
+              <Pressable style={styles.flex} onPress={() => goTo('Settings')} hitSlop={10}><Text style={styles.linkText}>{tr('Open Settings')}</Text></Pressable>
+              <Pressable style={styles.flex} onPress={() => { clearLastCrash(); setCrash(null); }} hitSlop={10}><Text style={styles.linkText}>{tr('Dismiss')}</Text></Pressable>
             </View>
           </Panel>
         ) : null}
@@ -301,10 +302,9 @@ export default function HomeScreen() {
             <Panel accent={colors.accent} style={styles.nudge}>
               <IconBubble round name="cloud-upload-outline" color={colors.accent} />
               <View style={styles.flex}>
-                <Text style={styles.nudgeTitle}>Back up your data</Text>
+                <Text style={styles.nudgeTitle}>{tr('Back up your data')}</Text>
                 <Text style={styles.nudgeText}>
-                  Your data is only on this phone, and there is no recent backup. Open Settings, then Backup and restore, and turn on the automatic backup.
-                </Text>
+                  {tr('Your data is only on this phone, and there is no recent backup. Open Settings, then Backup and restore, and turn on the automatic backup.')}</Text>
               </View>
               <Ionicons name="chevron-forward" size={18} color={colors.muted} />
             </Panel>
@@ -313,7 +313,7 @@ export default function HomeScreen() {
 
         {budgets.length > 0 ? (
           <Panel>
-            <SectionHeader icon="speedometer-outline" color={colors.income} title="Budgets" />
+            <SectionHeader icon="speedometer-outline" color={colors.income} title={tr('Budgets')} />
             {budgets.map((b) => {
               const limit = b.limitPaise ?? 1;
               const over = b.spentPaise > limit;
@@ -322,7 +322,7 @@ export default function HomeScreen() {
                   <View style={shared.spread}>
                     <Text style={shared.rowName}>{b.name}</Text>
                     <Text style={[shared.rowAmt, over && { color: colors.expense }]}>
-                      {rupees(b.spentPaise)} <Text style={shared.rowSub}>of {rupees(limit)}</Text>
+                      {rupees(b.spentPaise)} <Text style={shared.rowSub}>{tr('of {limit}', { limit: rupees(limit) })}</Text>
                     </Text>
                   </View>
                   <ProgressBar pct={(b.spentPaise / limit) * 100} color={over ? colors.expense : colors.income} height={6} />
@@ -333,9 +333,9 @@ export default function HomeScreen() {
         ) : null}
 
         <Panel>
-          <SectionHeader icon="pie-chart-outline" color={colors.accent} title="Spending by category" right={cats.length > 0 ? rupees(totalSpent) : undefined} />
+          <SectionHeader icon="pie-chart-outline" color={colors.accent} title={tr('Spending by category')} right={cats.length > 0 ? rupees(totalSpent) : undefined} />
           {cats.length === 0 ? (
-            <EmptyState icon="wallet-outline" title={`No expenses in ${monthLabel(month)}`} text="Spending you add will be grouped by category here." buttonLabel="Add an expense" onPress={() => goTo('Add')} />
+            <EmptyState icon="wallet-outline" title={tr('No expenses in {month}', { month: monthLabel(month) })} text={tr('Spending you add will be grouped by category here.')} buttonLabel={tr('Add an expense')} onPress={() => goTo('Add')} />
           ) : (
             <CategoryBreakdown items={cats} />
           )}
@@ -356,9 +356,9 @@ function GoalsCard({ goals, onPress }: { goals: Goal[]; onPress: () => void }) {
   const toSave = rows.reduce((s, r) => s + r.p.thisMonthLeftPaise, 0);
   const reached = goals.length - rows.length;
   return (
-    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel="Savings goals. Opens your goals.">
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={tr('Savings goals. Opens your goals.')}>
       <Panel>
-        <SectionHeader icon="flag-outline" color="#d97706" title="Savings goals" right={toSave > 0 ? `${rupees(toSave)} this month` : undefined} />
+        <SectionHeader icon="flag-outline" color="#d97706" title={tr('Savings goals')} right={toSave > 0 ? tr('{toSave} this month', { toSave: rupees(toSave) }) : undefined} />
         {rows.slice(0, 3).map(({ g, p }) => {
           const look = goalLook(g);
           return (
@@ -382,7 +382,7 @@ function GoalsCard({ goals, onPress }: { goals: Goal[]; onPress: () => void }) {
             {[rows.length > 3 ? `${rows.length - 3} more` : '', reached > 0 ? `${reached} reached` : ''].filter(Boolean).join(' · ')}
           </Text>
         ) : null}
-        {rows.length === 0 ? <Text style={shared.rowSub}>Every goal has reached its target.</Text> : null}
+        {rows.length === 0 ? <Text style={shared.rowSub}>{tr('Every goal has reached its target.')}</Text> : null}
       </Panel>
     </Pressable>
   );

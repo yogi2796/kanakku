@@ -4,6 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { Category, SUB_SEPARATOR } from '../db';
 import { colors, radius, tint } from '../theme';
 import { Chip } from './ui';
+import { tr } from '../i18n';
 
 // "Entertainment › Movies" for a sub-category, the plain name for a main category.
 export function categoryLabel(categories: Category[], id: number | null): string {
@@ -35,10 +36,10 @@ export default function CategoryPicker(props: { categories: Category[]; value: n
         <View style={styles.subBox}>
           <View style={styles.subHead}>
             <Ionicons name="return-down-forward" size={16} color={colors.accent} />
-            <Text style={styles.subTitle}>{main.name}: which one? (optional)</Text>
+            <Text style={styles.subTitle}>{tr('{name}: which one? (optional)', { name: main.name })}</Text>
           </View>
           <View style={styles.chips}>
-            <Chip label="General" selected={value === main.id} onPress={() => onChange(main.id)} />
+            <Chip label={tr('General')} selected={value === main.id} onPress={() => onChange(main.id)} />
             {subs.map((s) => (
               <Chip key={s.id} label={s.name} selected={value === s.id} onPress={() => onChange(s.id)} />
             ))}

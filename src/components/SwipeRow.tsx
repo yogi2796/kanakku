@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Animated, Dimensions, PanResponder, StyleSheet, Text, View } from 'react-native';
 import { colors, radius } from '../theme';
 import { confirmDelete } from '../confirm';
+import { tr } from '../i18n';
 
 const THRESHOLD = 90;
 
@@ -45,7 +46,7 @@ export default function SwipeRow({ children, onDelete, confirmTitle, confirmMess
     <View style={styles.wrap}>
       {/* Fades in only while dragging, so its red never shows around the row's rounded corners at rest. */}
       <Animated.View style={[styles.behind, { opacity: x.interpolate({ inputRange: [-40, -1, 0], outputRange: [1, 0, 0], extrapolate: 'clamp' }) }]}>
-        <Text style={styles.behindText}>Delete</Text>
+        <Text style={styles.behindText}>{tr('Delete')}</Text>
       </Animated.View>
       <Animated.View style={{ transform: [{ translateX: x }] }} {...pan.panHandlers}>
         {children}

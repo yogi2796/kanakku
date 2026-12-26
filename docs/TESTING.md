@@ -117,6 +117,15 @@ Do these in order on a build you have installed. Tick each one. Write down anyth
 - [ ] Choose an account after an SMS fill and save. The next SMS from the same card number picks that account by itself.
 - [ ] Messages app: long-press a bank SMS → Share → Kanakku. Kanakku opens Add with the SMS read and the form filled. Try it with Kanakku closed, open in the background, and locked with a PIN (it fills after unlocking).
 
+### M. Statement import, spending alerts, receipt photos, Tamil
+- [ ] Bank website → download a statement as CSV (Excel files: open and "Save as CSV" first). Settings → Import bank statement → choose it. The list shows each transaction with a guessed name and category; ones already in Kanakku are marked and unticked; totals and balance lines are skipped.
+- [ ] Change one category: other rows from the same shop change too. Pick the account, untick a row, Import. The toast says how many; tap Undo at once and they are gone. Import again and keep them.
+- [ ] Settings → Reminders → Spending alerts is on. Set a Food budget, then add Food expenses until it passes 80%, then 100%: each time the save message warns and a notification arrives (once per level per month).
+- [ ] Add one expense much bigger than usual in a category with some history (at least ₹1,000 and about 3× the usual): "Bigger than usual" warning and notification. Turn Spending alerts off: no more warnings.
+- [ ] Add → Add receipt photo → Camera (allow the camera) and Gallery. Save: Entries shows a small camera mark. Edit the entry → tap the photo to see it full size → Replace → Remove (asks first).
+- [ ] Receipt photos are not in backup files. After restoring a backup on a new phone, the entry says the photo is not on this phone.
+- [ ] Settings → Appearance → தமிழ் → Apply and restart. Walk every tab: text is in Tamil, nothing overlaps or is cut in half, amounts and dates read right. Category and account names stay as you typed them. Switch back to English.
+
 ### I. If something breaks
 - The app shows **"Something went wrong"** with buttons: **Share a copy of my data** first, then try again.
 - After a crash, Home shows "The app stopped unexpectedly" with the error text. Send that text to whoever helps.

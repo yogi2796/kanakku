@@ -8,6 +8,7 @@ import { restoreFromDrive } from '../drive';
 import { applyDueRecurring, importAll, markWelcomed } from '../db';
 import { todayIso } from '../format';
 import { colors } from '../theme';
+import { tr } from '../i18n';
 
 // Shown only the first time the app opens on a phone. Lets a new phone pick up where the old one left off.
 export default function WelcomeScreen({ onDone }: { onDone: () => void }) {
@@ -20,14 +21,14 @@ export default function WelcomeScreen({ onDone }: { onDone: () => void }) {
     try {
       const err = importAll(await new File(picked.assets[0].uri).text());
       if (err) {
-        Alert.alert('Restore failed', err);
+        Alert.alert(tr('Restore failed'), err);
         return;
       }
       applyDueRecurring(todayIso());
       markWelcomed();
       onDone();
     } catch {
-      Alert.alert('Restore failed', 'The file could not be read.');
+      Alert.alert(tr('Restore failed'), tr('The file could not be read.'));
     } finally {
       setBusy(false);
     }
@@ -38,7 +39,7 @@ export default function WelcomeScreen({ onDone }: { onDone: () => void }) {
     try {
       const err = await restoreFromFolder();
       if (err) {
-        Alert.alert('Restore failed', err);
+        Alert.alert(tr('Restore failed'), err);
         return;
       }
       applyDueRecurring(todayIso());
@@ -54,7 +55,7 @@ export default function WelcomeScreen({ onDone }: { onDone: () => void }) {
     try {
       const err = await restoreFromDrive();
       if (err) {
-        Alert.alert('Restore failed', err);
+        Alert.alert(tr('Restore failed'), err);
         return;
       }
       applyDueRecurring(todayIso());
@@ -72,18 +73,16 @@ export default function WelcomeScreen({ onDone }: { onDone: () => void }) {
 
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
-      <Text style={styles.title}>Welcome to Kanakku</Text>
-      <Text style={styles.meta}>Your data stays on this phone. Is this a new phone?</Text>
-      <Button title="Restore from my old phone's backup" onPress={restore} disabled={busy} />
+      <Text style={styles.title}>{tr('Welcome to Kanakku')}</Text>
+      <Text style={styles.meta}>{tr('Your data stays on this phone. Is this a new phone?')}</Text>
+      <Button title={tr('Restore from my old phone\'s backup')} onPress={restore} disabled={busy} />
       <Text style={styles.meta}>
-        On the old phone open Settings, Backup and restore, then Save a backup and send the file to yourself (Google Drive, WhatsApp or email).
-        On this phone download that file, then tap the button above and choose it.
-      </Text>
-      <Button title="Restore from Google Drive" onPress={() => void restoreCloud()} disabled={busy} />
-      <Text style={styles.meta}>Sign in with the Google account you used for the cloud backup on your old phone.</Text>
-      <Button title="Restore from my backup folder" variant="secondary" onPress={() => void restoreFolder()} disabled={busy} />
-      <Text style={styles.meta}>If the old phone saved automatic backups to a folder (for example one synced to Google Drive), choose that folder and the newest backup is restored.</Text>
-      <Button title="Start fresh" variant="secondary" onPress={fresh} disabled={busy} />
+        {tr('On the old phone open Settings, Backup and restore, then Save a backup and send the file to yourself (Google Drive, WhatsApp or email). On this phone download that file, then tap the button above and choose it.')}</Text>
+      <Button title={tr('Restore from Google Drive')} onPress={() => void restoreCloud()} disabled={busy} />
+      <Text style={styles.meta}>{tr('Sign in with the Google account you used for the cloud backup on your old phone.')}</Text>
+      <Button title={tr('Restore from my backup folder')} variant="secondary" onPress={() => void restoreFolder()} disabled={busy} />
+      <Text style={styles.meta}>{tr('If the old phone saved automatic backups to a folder (for example one synced to Google Drive), choose that folder and the newest backup is restored.')}</Text>
+      <Button title={tr('Start fresh')} variant="secondary" onPress={fresh} disabled={busy} />
       {busy ? <ActivityIndicator color={colors.accent} /> : null}
     </ScrollView>
   );

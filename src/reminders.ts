@@ -4,12 +4,14 @@ import { Platform } from 'react-native';
 import { getSetting, listBills, setSetting, unpaidDebtMonths } from './db';
 import { addDays } from './bills';
 import { currentMonth, rupees } from './format';
+import { tr } from './i18n';
 
 const CHANNEL = 'reminders';
+const ALERT_CHANNEL = 'alerts';
 const MAX_DEBT_MONTHS = 24;
 const MAX_BILL_ALERTS = 40;
 
-export type ReminderKey = 'daily' | 'debt' | 'backup' | 'bills';
+export type ReminderKey = 'daily' | 'debt' | 'backup' | 'bills' | 'spending';
 
 export function configureNotifications(): void {
   Notifications.setNotificationHandler({
@@ -23,7 +25,8 @@ export function configureNotifications(): void {
 }
 
 export function reminderOn(key: ReminderKey): boolean {
-  return getSetting(`reminder_${key}`) === '1';
+  const v = getSetting(`reminder_${key}`);
+  return key === 'spending' ? v !== '0' : v === '1'; // spending alerts start on; the rest start off
 }
 
 const TIME_RE = /^([01]?\d|2[0-3]):([0-5]\d)$/;
@@ -57,7 +60,7 @@ export async function syncReminders(): Promise<void> {
 
     if (reminderOn('daily')) {
       await Notifications.scheduleNotificationAsync({
-        content: { title: "Log today's spending", body: "Add today's expenses to Kanakku." },
+        content: { title: tr('Log today\'s spending'), body: tr('Add today\'s expenses to Kanakku.') },
         trigger: { type: T.DAILY, ...hm(getReminderTime('daily')), channelId: CHANNEL },
       });
     }
@@ -73,8 +76,8 @@ export async function syncReminders(): Promise<void> {
         const total = g.items.reduce((s, i) => s + i.amountPaise, 0);
         await Notifications.scheduleNotificationAsync({
           content: {
-            title: 'Debt payments due this month',
-            body: `${g.items.map((i) => `${i.name} ${rupees(i.amountPaise)}`).join(', ')}. Total ${rupees(total)}.`,
+            title: tr('Debt payments due this month'),
+            body: tr('{join}. Total {total}.', { join: g.items.map((i) => `${i.name} ${rupees(i.amountPaise)}`).join(', '), total: rupees(total) }),
           },
           trigger: { type: T.DATE, date, channelId: CHANNEL },
         });
@@ -99,11 +102,11 @@ export async function syncReminders(): Promise<void> {
         const date = new Date(y, m - 1, d, hour, minute);
         if (date.getTime() <= now) continue;
         const items = byDay.get(day)!;
-        const when = (due: string) => (due === day ? 'today' : `on ${Number(due.slice(8, 10))}/${Number(due.slice(5, 7))}`);
+        const when = (due: string) => (due === day ? tr('today') : tr('on {date}', { date: `${Number(due.slice(8, 10))}/${Number(due.slice(5, 7))}` }));
         await Notifications.scheduleNotificationAsync({
           content: {
-            title: items.length === 1 ? `${items[0].name} is due ${when(items[0].due)}` : `${items.length} bills due soon`,
-            body: items.map((i) => `${i.name} ${i.variable ? 'about ' : ''}${rupees(i.amountPaise)}, due ${when(i.due)}`).join('. ') + '.',
+            title: items.length === 1 ? tr('{name} is due {when}', { name: items[0].name, when: when(items[0].due) }) : tr('{length} bills due soon', { length: items.length }),
+            body: items.map((i) => (i.variable ? tr('{name} about {amount}, due {when}', { name: i.name, amount: rupees(i.amountPaise), when: when(i.due) }) : tr('{name} {amount}, due {when}', { name: i.name, amount: rupees(i.amountPaise), when: when(i.due) }))).join('. ') + '.',
           },
           trigger: { type: T.DATE, date, channelId: CHANNEL },
         });
@@ -112,7 +115,7 @@ export async function syncReminders(): Promise<void> {
 
     if (reminderOn('backup')) {
       await Notifications.scheduleNotificationAsync({
-        content: { title: 'Back up your data', body: 'Open Settings, then Backup and restore, and save a copy outside the phone.' },
+        content: { title: tr('Back up your data'), body: tr('Open Settings, then Backup and restore, and save a copy outside the phone.') },
         trigger: { type: T.MONTHLY, day: 5, ...hm(getReminderTime('backup')), channelId: CHANNEL },
       });
     }
@@ -126,12 +129,37 @@ export async function refreshRemindersOnStart(): Promise<void> {
   if (reminderOn('daily') || reminderOn('debt') || reminderOn('backup') || reminderOn('bills')) await syncReminders();
 }
 
+// Shows a notification straight away (spending alerts), when notifications are allowed. Never asks for permission.
+export async function notifyNow(title: string, body: string): Promise<void> {
+  try {
+    const p = await Notifications.getPermissionsAsync();
+    if (!p.granted) return;
+    if (Platform.OS === 'android') {
+      await Notifications.setNotificationChannelAsync(ALERT_CHANNEL, { name: 'Spending alerts', importance: AndroidImportance.DEFAULT });
+    }
+    await Notifications.scheduleNotificationAsync({ content: { title, body }, trigger: Platform.OS === 'android' ? { channelId: ALERT_CHANNEL } : null });
+  } catch {
+    // The in-app message after saving still shows the alert.
+  }
+}
+
 // Turns a reminder on or off. Returns an error message when permission is refused.
 export async function setReminder(key: ReminderKey, on: boolean): Promise<string | null> {
+  if (on && key === 'spending') {
+    // Works without notifications too (the message after saving), so a refusal is not an error.
+    const current = await Notifications.getPermissionsAsync();
+    if (!current.granted) await Notifications.requestPermissionsAsync();
+    setSetting('reminder_spending', '1');
+    return null;
+  }
+  if (!on && key === 'spending') {
+    setSetting('reminder_spending', '0');
+    return null;
+  }
   if (on) {
     const current = await Notifications.getPermissionsAsync();
     const status = current.granted ? current : await Notifications.requestPermissionsAsync();
-    if (!status.granted) return 'Notifications are blocked. Allow them for this app in Android settings.';
+    if (!status.granted) return tr('Notifications are blocked. Allow them for this app in Android settings.');
   }
   setSetting(`reminder_${key}`, on ? '1' : '0');
   await syncReminders();

@@ -4,6 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import ProgressBar from './ProgressBar';
 import { monthLabel, rupees } from '../format';
 import { colorFor, colors, radius, tint } from '../theme';
+import { tr } from '../i18n';
 
 // Display pieces shared by the tab screens, so they look like one app.
 
@@ -20,14 +21,14 @@ export function MonthSwitcher(props: { month: string; home: string; onChange: (m
   const isHome = props.month === props.home && !props.hint;
   return (
     <View style={styles.monthRow}>
-      <Pressable onPress={() => props.onChange(shiftMonth(props.month, -1))} hitSlop={8} style={styles.arrowBtn} accessibilityLabel="Previous month">
+      <Pressable onPress={() => props.onChange(shiftMonth(props.month, -1))} hitSlop={8} style={styles.arrowBtn} accessibilityLabel={tr('Previous month')}>
         <Ionicons name="chevron-back" size={20} color={colors.text} />
       </Pressable>
-      <Pressable style={styles.monthCenter} onPress={() => props.onChange(props.home)} accessibilityLabel="Go to this month">
+      <Pressable style={styles.monthCenter} onPress={() => props.onChange(props.home)} accessibilityLabel={tr('Go to this month')}>
         <Text style={styles.monthTitle} numberOfLines={1}>{props.label ?? monthLabel(props.month)}</Text>
-        <Text style={[styles.monthHint, !isHome && { color: colors.accent }]}>{props.hint ?? (isHome ? 'This month' : 'Tap to go to this month')}</Text>
+        <Text style={[styles.monthHint, !isHome && { color: colors.accent }]}>{props.hint ?? (isHome ? tr('This month') : tr('Tap to go to this month'))}</Text>
       </Pressable>
-      <Pressable onPress={() => props.onChange(shiftMonth(props.month, 1))} hitSlop={8} style={styles.arrowBtn} accessibilityLabel="Next month">
+      <Pressable onPress={() => props.onChange(shiftMonth(props.month, 1))} hitSlop={8} style={styles.arrowBtn} accessibilityLabel={tr('Next month')}>
         <Ionicons name="chevron-forward" size={20} color={colors.text} />
       </Pressable>
     </View>
@@ -105,7 +106,7 @@ export function AddButton({ label, onPress }: { label: string; onPress: () => vo
   return (
     <Pressable style={styles.addBtn} onPress={onPress} accessibilityRole="button">
       <Ionicons name="add-circle" size={20} color={colors.accent} />
-      <Text style={styles.addText}>{label}</Text>
+      <Text style={styles.addText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>{label}</Text>
     </Pressable>
   );
 }
@@ -186,5 +187,5 @@ const styles = StyleSheet.create({
     borderColor: tint(colors.accent, 0.5),
     backgroundColor: tint(colors.accent, 0.06),
   },
-  addText: { color: colors.accent, fontWeight: '700', fontSize: 15 },
+  addText: { color: colors.accent, fontWeight: '700', fontSize: 15, flexShrink: 1 },
 });

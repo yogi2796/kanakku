@@ -1,4 +1,5 @@
-// Savings goal planning: how much to save each month to reach a target by a month, and how the goal is doing.
+
+import { tr } from './i18n';// Savings goal planning: how much to save each month to reach a target by a month, and how the goal is doing.
 // No database here, so it is easy to test.
 
 export interface GoalFacts {
@@ -68,19 +69,19 @@ export interface GoalLook { key: string; label: string; icon: string; color: str
 
 // Icon names are Ionicons.
 export const GOAL_LOOKS: GoalLook[] = [
-  { key: 'emergency', label: 'Emergency', icon: 'medkit', color: '#ef4444' },
-  { key: 'bike', label: 'Bike', icon: 'bicycle', color: '#f97316' },
-  { key: 'car', label: 'Car', icon: 'car-sport', color: '#0ea5e9' },
-  { key: 'phone', label: 'Phone', icon: 'phone-portrait', color: '#6366f1' },
-  { key: 'laptop', label: 'Gadget', icon: 'laptop', color: '#8b5cf6' },
-  { key: 'travel', label: 'Travel', icon: 'airplane', color: '#06b6d4' },
-  { key: 'home', label: 'Home', icon: 'home', color: '#10b981' },
-  { key: 'education', label: 'Education', icon: 'school', color: '#2563eb' },
-  { key: 'wedding', label: 'Wedding', icon: 'heart', color: '#ec4899' },
-  { key: 'gold', label: 'Gold', icon: 'diamond', color: '#eab308' },
-  { key: 'festival', label: 'Festival', icon: 'sparkles', color: '#d946ef' },
-  { key: 'gift', label: 'Gift', icon: 'gift', color: '#f43f5e' },
-  { key: 'flag', label: 'Other', icon: 'flag', color: '#f59e0b' },
+  { key: 'emergency', label: tr('Emergency'), icon: 'medkit', color: '#ef4444' },
+  { key: 'bike', label: tr('Bike'), icon: 'bicycle', color: '#f97316' },
+  { key: 'car', label: tr('Car'), icon: 'car-sport', color: '#0ea5e9' },
+  { key: 'phone', label: tr('Phone'), icon: 'phone-portrait', color: '#6366f1' },
+  { key: 'laptop', label: tr('Gadget'), icon: 'laptop', color: '#8b5cf6' },
+  { key: 'travel', label: tr('Travel'), icon: 'airplane', color: '#06b6d4' },
+  { key: 'home', label: tr('Home'), icon: 'home', color: '#10b981' },
+  { key: 'education', label: tr('Education'), icon: 'school', color: '#2563eb' },
+  { key: 'wedding', label: tr('Wedding'), icon: 'heart', color: '#ec4899' },
+  { key: 'gold', label: tr('Gold'), icon: 'diamond', color: '#eab308' },
+  { key: 'festival', label: tr('Festival'), icon: 'sparkles', color: '#d946ef' },
+  { key: 'gift', label: tr('Gift'), icon: 'gift', color: '#f43f5e' },
+  { key: 'flag', label: tr('Other'), icon: 'flag', color: '#f59e0b' },
 ];
 
 // A good icon for a goal name typed before icons existed, or while typing a new one.

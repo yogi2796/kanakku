@@ -12,28 +12,30 @@ import {
   setReminder,
 } from '../reminders';
 import { colors, radius } from '../theme';
+import { tr } from '../i18n';
 
 const ITEMS: { key: ReminderKey; title: string; detail: string; time: boolean }[] = [
-  { key: 'daily', title: 'Daily reminder', detail: 'Every day: log today\'s spending.', time: true },
-  { key: 'debt', title: 'Debt reminder', detail: 'Once a month: lists the debt payments still unpaid and their total.', time: true },
-  { key: 'bills', title: 'Bill reminder', detail: 'Before each bill or subscription is due, as set on the bill (2 days before by default).', time: true },
-  { key: 'backup', title: 'Backup reminder', detail: 'On the 5th of every month: save a backup outside the phone.', time: true },
+  { key: 'daily', title: tr('Daily reminder'), detail: tr('Every day: log today\'s spending.'), time: true },
+  { key: 'debt', title: tr('Debt reminder'), detail: tr('Once a month: lists the debt payments still unpaid and their total.'), time: true },
+  { key: 'bills', title: tr('Bill reminder'), detail: tr('Before each bill or subscription is due, as set on the bill (2 days before by default).'), time: true },
+  { key: 'backup', title: tr('Backup reminder'), detail: tr('On the 5th of every month: save a backup outside the phone.'), time: true },
+  { key: 'spending', title: tr('Spending alerts'), detail: tr('When you save an expense: warns when a category reaches 80% or 100% of its budget, or when an expense is 3 times bigger than usual for it.'), time: false },
 ];
 
 export default function RemindersScreen({ onBack }: { onBack: () => void }) {
-  const [on, setOn] = useState<Record<ReminderKey, boolean>>({ daily: reminderOn('daily'), debt: reminderOn('debt'), backup: reminderOn('backup'), bills: reminderOn('bills') });
-  const [times, setTimes] = useState<Record<ReminderKey, string>>({ daily: getReminderTime('daily'), debt: getReminderTime('debt'), backup: getReminderTime('backup'), bills: getReminderTime('bills') });
+  const [on, setOn] = useState<Record<ReminderKey, boolean>>({ daily: reminderOn('daily'), debt: reminderOn('debt'), backup: reminderOn('backup'), bills: reminderOn('bills'), spending: reminderOn('spending') });
+  const [times, setTimes] = useState<Record<ReminderKey, string>>({ daily: getReminderTime('daily'), debt: getReminderTime('debt'), backup: getReminderTime('backup'), bills: getReminderTime('bills'), spending: '' });
   const [debtDay, setDebtDay] = useState(String(getDebtDay()));
 
   const flip = async (key: ReminderKey, value: boolean) => {
     const err = await setReminder(key, value);
-    if (err) return Alert.alert('Cannot turn on', err);
+    if (err) return Alert.alert(tr('Cannot turn on'), err);
     setOn((s) => ({ ...s, [key]: value }));
   };
 
   const commitTime = async (key: ReminderKey) => {
     if (!isValidTime(times[key])) {
-      Alert.alert('Check the time', 'Use 24-hour time such as 21:00 or 09:30.');
+      Alert.alert(tr('Check the time'), tr('Use 24-hour time such as 21:00 or 09:30.'));
       setTimes((t) => ({ ...t, [key]: getReminderTime(key) }));
       return;
     }
@@ -44,7 +46,7 @@ export default function RemindersScreen({ onBack }: { onBack: () => void }) {
   const commitDay = async () => {
     const d = Number(debtDay);
     if (!Number.isInteger(d) || d < 1 || d > 31) {
-      Alert.alert('Check the day', 'Use a day from 1 to 31. Short months use their last day.');
+      Alert.alert(tr('Check the day'), tr('Use a day from 1 to 31. Short months use their last day.'));
       setDebtDay(String(getDebtDay()));
       return;
     }
@@ -52,8 +54,8 @@ export default function RemindersScreen({ onBack }: { onBack: () => void }) {
   };
 
   return (
-    <Shell title="Reminders" onBack={onBack}>
-      <Text style={styles.meta}>Times are in 24-hour form, for example 21:00 is 9 PM. Change a time, then tap outside the box to save it.</Text>
+    <Shell title={tr('Reminders')} onBack={onBack}>
+      <Text style={styles.meta}>{tr('Times are in 24-hour form, for example 21:00 is 9 PM. Change a time, then tap outside the box to save it.')}</Text>
       {ITEMS.map((it) => (
         <View key={it.key} style={styles.card}>
           <View style={styles.row}>
@@ -63,8 +65,9 @@ export default function RemindersScreen({ onBack }: { onBack: () => void }) {
             </View>
             <Switch value={on[it.key]} onValueChange={(v) => void flip(it.key, v)} />
           </View>
+          {it.time ? (
           <View style={styles.row}>
-            <Text style={styles.label}>Time</Text>
+            <Text style={styles.label}>{tr('Time')}</Text>
             <TextInput
               style={styles.input}
               value={times[it.key]}
@@ -75,7 +78,7 @@ export default function RemindersScreen({ onBack }: { onBack: () => void }) {
             />
             {it.key === 'debt' ? (
               <>
-                <Text style={styles.label}>Day of month</Text>
+                <Text style={styles.label}>{tr('Day of month')}</Text>
                 <TextInput
                   style={styles.input}
                   value={debtDay}
@@ -87,6 +90,7 @@ export default function RemindersScreen({ onBack }: { onBack: () => void }) {
               </>
             ) : null}
           </View>
+          ) : null}
         </View>
       ))}
     </Shell>

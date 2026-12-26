@@ -15,6 +15,7 @@ import {
 } from './db';
 import { monthLabel, rupees } from './format';
 import { Period, monthEnd } from './period';
+import { tr } from './i18n';
 
 export type ReportView = 'overview' | 'category' | 'debts' | 'savings';
 
@@ -98,11 +99,11 @@ export function buildReport(view: ReportView, period: Period, pickedCategory: nu
       ...base,
       title: VIEW_TITLES.overview,
       summary: [
-        { label: 'Income', value: amount(sum.incomePaise) },
-        { label: 'Spent', value: amount(sum.expensePaise) },
-        { label: 'Left', value: amount(left) },
-        { label: 'Savings rate', value: pct(left, sum.incomePaise) },
-        { label: 'Entries', value: String(sum.count) },
+        { label: tr('Income'), value: amount(sum.incomePaise) },
+        { label: tr('Spent'), value: amount(sum.expensePaise) },
+        { label: tr('Left'), value: amount(left) },
+        { label: tr('Savings rate'), value: pct(left, sum.incomePaise) },
+        { label: tr('Entries'), value: String(sum.count) },
       ],
       sections,
     };
@@ -119,12 +120,12 @@ export function buildReport(view: ReportView, period: Period, pickedCategory: nu
     const months = monthTotalsBetween(period.fromMonth, period.toMonth, id);
     const allSpent = rangeSummary(from, to).expensePaise;
     const summary: ReportDoc['summary'] = [
-      { label: 'Category', value: `${cat.name} (${isIncome ? 'income' : 'expense'})` },
-      { label: isIncome ? 'Received' : 'Spent', value: amount(total) },
-      { label: 'Entries', value: String(entries.length) },
-      { label: 'Average a month', value: amount(Math.round(total / Math.max(1, period.months))) },
+      { label: tr('Category'), value: `${cat.name} (${isIncome ? 'income' : 'expense'})` },
+      { label: isIncome ? tr('Received') : tr('Spent'), value: amount(total) },
+      { label: tr('Entries'), value: String(entries.length) },
+      { label: tr('Average a month'), value: amount(Math.round(total / Math.max(1, period.months))) },
     ];
-    if (!isIncome) summary.push({ label: 'Share of all spending', value: pct(total, allSpent) });
+    if (!isIncome) summary.push({ label: tr('Share of all spending'), value: pct(total, allSpent) });
     const sections: Section[] = [];
     const hasSubs = allCats.some((c) => c.parentId === cat.id);
     if (hasSubs) {
@@ -168,10 +169,10 @@ export function buildReport(view: ReportView, period: Period, pickedCategory: nu
       ...base,
       title: VIEW_TITLES.debts,
       summary: [
-        { label: 'Paid on debts', value: amount(r.paidPaise) },
-        { label: 'Planned in this period', value: amount(r.plannedPaise) },
-        { label: 'Plan paid', value: pct(r.plannedPaidPaise, r.plannedPaise) },
-        { label: 'Still to pay (all debts)', value: amount(r.stillToPayPaise) },
+        { label: tr('Paid on debts'), value: amount(r.paidPaise) },
+        { label: tr('Planned in this period'), value: amount(r.plannedPaise) },
+        { label: tr('Plan paid'), value: pct(r.plannedPaidPaise, r.plannedPaise) },
+        { label: tr('Still to pay (all debts)'), value: amount(r.stillToPayPaise) },
       ],
       sections: [
         { heading: 'Paid by debt', columns: ['Debt', 'Payments', 'Amount'], rows: byDebtRows },
@@ -214,13 +215,13 @@ export function buildReport(view: ReportView, period: Period, pickedCategory: nu
     ...base,
     title: VIEW_TITLES.savings,
     summary: [
-      { label: 'Earned', value: amount(s.earnedPaise) },
-      { label: 'Spent', value: amount(s.spentPaise) },
-      { label: 'Kept', value: amount(s.keptPaise) },
-      { label: 'Kept of income', value: pct(s.keptPaise, s.earnedPaise) },
-      { label: 'Put into savings', value: amount(s.putAsidePaise) },
-      { label: 'Moved into goals', value: amount(s.goalInPaise) },
-      { label: 'Taken out of goals', value: amount(s.goalOutPaise) },
+      { label: tr('Earned'), value: amount(s.earnedPaise) },
+      { label: tr('Spent'), value: amount(s.spentPaise) },
+      { label: tr('Kept'), value: amount(s.keptPaise) },
+      { label: tr('Kept of income'), value: pct(s.keptPaise, s.earnedPaise) },
+      { label: tr('Put into savings'), value: amount(s.putAsidePaise) },
+      { label: tr('Moved into goals'), value: amount(s.goalInPaise) },
+      { label: tr('Taken out of goals'), value: amount(s.goalOutPaise) },
     ],
     sections,
   };

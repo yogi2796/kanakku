@@ -8,6 +8,7 @@ import { Button } from '../components/ui';
 import { currentMonth, parseToPaise, rupees } from '../format';
 import { showToast } from '../toast';
 import { colors, radius } from '../theme';
+import { tr } from '../i18n';
 
 function limitText(rows: BudgetRow[]): Record<number, string> {
   const t: Record<number, string> = {};
@@ -33,16 +34,16 @@ export default function BudgetsScreen({ onBack }: { onBack: () => void }) {
         continue;
       }
       const paise = parseToPaise(raw);
-      if (paise === null) return Alert.alert('Check the amount', `"${raw}" for ${r.name} is not a valid amount.`);
+      if (paise === null) return Alert.alert(tr('Check the amount'), tr('"{raw}" for {name} is not a valid amount.', { raw: raw, name: r.name }));
       setBudget(r.categoryId, paise);
     }
     load();
-    showToast('Budgets saved');
+    showToast(tr('Budgets saved'));
   };
 
   return (
-    <Shell title="Monthly budgets" onBack={onBack}>
-      <Text style={styles.meta}>Set a limit per category. Leave it empty for no limit. Home shows how much you have used.</Text>
+    <Shell title={tr('Monthly budgets')} onBack={onBack}>
+      <Text style={styles.meta}>{tr('Set a limit per category. Leave it empty for no limit. Home shows how much you have used.')}</Text>
       {rows.map((r) => {
         const pct = r.limitPaise ? Math.min(100, Math.round((r.spentPaise / r.limitPaise) * 100)) : 0;
         const over = r.limitPaise !== null && r.spentPaise > r.limitPaise;
@@ -51,12 +52,12 @@ export default function BudgetsScreen({ onBack }: { onBack: () => void }) {
             <View style={styles.row}>
               <Text style={styles.name}>{r.name}</Text>
               <View style={styles.limitBox}>
-                <AmountInput onCard value={text[r.categoryId] ?? ''} onChangeText={(v) => setText((t) => ({ ...t, [r.categoryId]: v }))} placeholder="No limit" />
+                <AmountInput onCard value={text[r.categoryId] ?? ''} onChangeText={(v) => setText((t) => ({ ...t, [r.categoryId]: v }))} placeholder={tr('No limit')} />
               </View>
             </View>
             <Text style={[styles.meta, over && styles.over]}>
-              This month: {rupees(r.spentPaise)}
-              {r.limitPaise ? ` of ${rupees(r.limitPaise)}${over ? ' (over budget)' : ''}` : ''}
+              {tr('This month: {spentPaise}', { spentPaise: rupees(r.spentPaise) })}
+              {r.limitPaise ? tr(' of {limitPaise}{v}', { limitPaise: rupees(r.limitPaise), v: over ? tr(' (over budget)') : '' }) : ''}
             </Text>
             {r.limitPaise ? (
               <ProgressBar pct={pct} color={over ? colors.expense : colors.income} />
@@ -64,7 +65,7 @@ export default function BudgetsScreen({ onBack }: { onBack: () => void }) {
           </View>
         );
       })}
-      <Button title="Save budgets" onPress={save} />
+      <Button title={tr('Save budgets')} onPress={save} />
     </Shell>
   );
 }

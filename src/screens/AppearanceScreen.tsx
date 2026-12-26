@@ -18,11 +18,12 @@ import {
   radius,
   themeMode as currentMode,
 } from '../theme';
+import { LANG_KEY, Lang, currentLang, tr } from '../i18n';
 
 const MODES: { k: ThemeMode; label: string; icon: React.ComponentProps<typeof Ionicons>['name'] }[] = [
-  { k: 'system', label: 'Follow phone', icon: 'phone-portrait-outline' },
-  { k: 'light', label: 'Light', icon: 'sunny-outline' },
-  { k: 'dark', label: 'Dark', icon: 'moon-outline' },
+  { k: 'system', label: tr('Follow phone'), icon: 'phone-portrait-outline' },
+  { k: 'light', label: tr('Light'), icon: 'sunny-outline' },
+  { k: 'dark', label: tr('Dark'), icon: 'moon-outline' },
 ];
 
 // Every screen builds its styles once when the app starts, so new colours need a quick restart.
@@ -57,23 +58,25 @@ async function restartApp(mode: ThemeMode): Promise<void> {
     if (__DEV__) DevSettings.reload();
     else await Updates.reloadAsync();
   } catch {
-    Alert.alert('Saved', 'Close Kanakku and open it again to see the new colours.');
+    Alert.alert(tr('Saved'), tr('Close Kanakku and open it again to see the new colours.'));
   }
 }
 
 export default function AppearanceScreen({ onBack }: { onBack: () => void }) {
   const [accent, setAccent] = useState<AccentId>(currentAccent);
   const [mode, setMode] = useState<ThemeMode>(currentMode);
+  const [lang, setLang] = useState<Lang>(currentLang);
 
   const previewDark = mode === 'system' ? Appearance.getColorScheme() === 'dark' : mode === 'dark';
   const base = previewDark ? darkColors : lightColors;
   const pick = ACCENTS.find((a) => a.id === accent)!;
   const pv = { ...base, accent: (previewDark ? pick.dark : pick.light).accent, fill: (previewDark ? pick.dark : pick.light).fill };
-  const changed = accent !== currentAccent || mode !== currentMode;
+  const changed = accent !== currentAccent || mode !== currentMode || lang !== currentLang();
 
   const apply = () => {
     setSetting(THEME_ACCENT_KEY, accent);
     setSetting(THEME_MODE_KEY, mode);
+    setSetting(LANG_KEY, lang);
     void restartApp(mode);
   };
 
@@ -83,11 +86,22 @@ export default function AppearanceScreen({ onBack }: { onBack: () => void }) {
   };
 
   return (
-    <Shell title="Appearance" onBack={onBack}>
-      <Text style={styles.label}>Preview</Text>
+    <Shell title={tr('Appearance')} onBack={onBack}>
+      <Text style={styles.label}>{tr('Language')} · மொழி</Text>
+      <View style={styles.segment}>
+        {(['en', 'ta'] as Lang[]).map((l) => {
+          const on = lang === l;
+          return (
+            <Pressable key={l} style={[styles.segBtn, on && styles.segOn]} onPress={() => setLang(l)} accessibilityRole="radio" accessibilityState={{ selected: on }}>
+              <Text style={[styles.segText, on && { color: colors.text }]}>{l === 'en' ? 'English' : 'தமிழ்'}</Text>
+            </Pressable>
+          );
+        })}
+      </View>
+      <Text style={styles.label}>{tr('Preview')}</Text>
       <View style={[styles.preview, { backgroundColor: base.bg, borderColor: base.line }]}>
         <View style={[styles.pvHero, { backgroundColor: pv.fill }]}>
-          <Text style={styles.pvHeroLabel}>Left this month</Text>
+          <Text style={styles.pvHeroLabel}>{tr('Left this month')}</Text>
           <Text style={styles.pvHeroAmount}>₹24,350</Text>
           <View style={styles.pvTrack}><View style={styles.pvFill} /></View>
         </View>
@@ -95,18 +109,18 @@ export default function AppearanceScreen({ onBack }: { onBack: () => void }) {
           <View style={[styles.pvIcon, { backgroundColor: pv.accent + '22' }]}>
             <Ionicons name="pie-chart-outline" size={16} color={pv.accent} />
           </View>
-          <Text style={[styles.pvTitle, { color: base.text }]}>Spending by category</Text>
-          <Text style={[styles.pvLink, { color: pv.accent }]}>See all</Text>
+          <Text style={[styles.pvTitle, { color: base.text }]}>{tr('Spending by category')}</Text>
+          <Text style={[styles.pvLink, { color: pv.accent }]}>{tr('See all')}</Text>
         </View>
         <View style={styles.pvRow}>
-          <View style={[styles.pvChip, { backgroundColor: pv.fill }]}><Text style={styles.pvChipText}>This month</Text></View>
-          <View style={[styles.pvChip, { backgroundColor: base.card, borderColor: base.line, borderWidth: 1 }]}><Text style={[styles.pvChipText, { color: base.text }]}>Last month</Text></View>
+          <View style={[styles.pvChip, { backgroundColor: pv.fill }]}><Text style={styles.pvChipText}>{tr('This month')}</Text></View>
+          <View style={[styles.pvChip, { backgroundColor: base.card, borderColor: base.line, borderWidth: 1 }]}><Text style={[styles.pvChipText, { color: base.text }]}>{tr('Last month')}</Text></View>
           <View style={styles.flex} />
           <View style={[styles.pvFab, { backgroundColor: pv.fill }]}><Ionicons name="add" size={22} color="#ffffff" /></View>
         </View>
       </View>
 
-      <Text style={styles.label}>Main colour</Text>
+      <Text style={styles.label}>{tr('Main colour')}</Text>
       <View style={styles.swatches}>
         {ACCENTS.map((a) => {
           const on = a.id === accent;
@@ -118,35 +132,35 @@ export default function AppearanceScreen({ onBack }: { onBack: () => void }) {
               onPress={() => setAccent(a.id)}
               accessibilityRole="radio"
               accessibilityState={{ selected: on }}
-              accessibilityLabel={a.name}
+              accessibilityLabel={tr(a.name)}
             >
               <View style={[styles.swatchRing, on && { borderColor: c }]}>
                 <View style={[styles.swatch, { backgroundColor: c }]}>
                   {on ? <Ionicons name="checkmark" size={22} color="#ffffff" /> : null}
                 </View>
               </View>
-              <Text style={[styles.swatchName, on && { color: colors.text, fontWeight: '700' }]}>{a.name}</Text>
+              <Text style={[styles.swatchName, on && { color: colors.text, fontWeight: '700' }]}>{tr(a.name)}</Text>
             </Pressable>
           );
         })}
       </View>
 
-      <Text style={styles.label}>Light or dark</Text>
+      <Text style={styles.label}>{tr('Light or dark')}</Text>
       <View style={styles.segment}>
         {MODES.map(({ k, label, icon }) => {
           const on = mode === k;
           return (
             <Pressable key={k} style={[styles.segBtn, on && styles.segOn]} onPress={() => setMode(k)} accessibilityRole="radio" accessibilityState={{ selected: on }}>
               <Ionicons name={icon} size={18} color={on ? colors.accent : colors.muted} />
-              <Text style={[styles.segText, on && { color: colors.text }]}>{label}</Text>
+              <Text style={[styles.segText, on && { color: colors.text }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>{label}</Text>
             </Pressable>
           );
         })}
       </View>
 
-      <Button title={changed ? 'Apply and restart' : 'No changes yet'} onPress={apply} disabled={!changed} />
-      <Button title="Back to default (Blue, follow phone)" variant="secondary" onPress={reset} disabled={accent === 'blue' && mode === 'system'} />
-      <Text style={styles.meta}>The app restarts for a moment to use the new colours. Your entries and settings are not touched. Income stays green and spending stays red so amounts are easy to read.</Text>
+      <Button title={changed ? tr('Apply and restart') : tr('No changes yet')} onPress={apply} disabled={!changed} />
+      <Button title={tr('Back to default (Blue, follow phone)')} variant="secondary" onPress={reset} disabled={accent === 'blue' && mode === 'system'} />
+      <Text style={styles.meta}>{tr('The app restarts for a moment to use the new language or colours. Your entries and settings are not touched. Income stays green and spending stays red so amounts are easy to read.')}</Text>
     </Shell>
   );
 }

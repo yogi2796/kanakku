@@ -8,6 +8,7 @@ import { shareFile } from '../safety';
 import BackHeader from '../components/BackHeader';
 import { MonthSwitcher } from '../components/Display';
 import { colors, radius } from '../theme';
+import { tr } from '../i18n';
 
 // Fixed colours so the shared picture looks the same whatever theme the app is in.
 const YEAR = { bg: '#4a2a9c', deep: '#331b78' };
@@ -57,11 +58,11 @@ export default function SummaryScreen(props: { initialMonth: string; home: strin
 
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
-      <BackHeader title={mode === 'month' ? 'Monthly summary' : 'Year in review'} onBack={onBack} />
+      <BackHeader title={mode === 'month' ? tr('Monthly summary') : tr('Year in review')} onBack={onBack} />
       <View style={styles.modes}>
         {(['month', 'year'] as const).map((m) => (
           <Pressable key={m} style={[styles.modeBtn, mode === m && styles.modeOn]} onPress={() => setMode(m)} accessibilityRole="button" accessibilityState={{ selected: mode === m }}>
-            <Text style={[styles.modeText, mode === m && styles.modeTextOn]}>{m === 'month' ? 'Month' : 'Year'}</Text>
+            <Text style={[styles.modeText, mode === m && styles.modeTextOn]}>{m === 'month' ? tr('Month') : tr('Year')}</Text>
           </Pressable>
         ))}
       </View>
@@ -70,11 +71,11 @@ export default function SummaryScreen(props: { initialMonth: string; home: strin
         <MonthSwitcher month={month} home={home} onChange={(m) => (m <= home ? setMonth(m) : null)} />
       ) : (
         <View style={styles.yearRow}>
-          <Pressable onPress={() => setYear(String(Number(year) - 1))} hitSlop={8} style={styles.arrowBtn} accessibilityLabel="Previous year">
+          <Pressable onPress={() => setYear(String(Number(year) - 1))} hitSlop={8} style={styles.arrowBtn} accessibilityLabel={tr('Previous year')}>
             <Ionicons name="chevron-back" size={20} color={colors.text} />
           </Pressable>
           <Text style={styles.yearTitle}>{year}</Text>
-          <Pressable onPress={() => (year < lastYear ? setYear(String(Number(year) + 1)) : null)} hitSlop={8} style={[styles.arrowBtn, year >= lastYear && styles.arrowOff]} disabled={year >= lastYear} accessibilityLabel="Next year">
+          <Pressable onPress={() => (year < lastYear ? setYear(String(Number(year) + 1)) : null)} hitSlop={8} style={[styles.arrowBtn, year >= lastYear && styles.arrowOff]} disabled={year >= lastYear} accessibilityLabel={tr('Next year')}>
             <Ionicons name="chevron-forward" size={20} color={colors.text} />
           </Pressable>
         </View>
@@ -87,14 +88,14 @@ export default function SummaryScreen(props: { initialMonth: string; home: strin
       <View style={styles.actions}>
         <Pressable style={[styles.btn, styles.btnMain]} onPress={() => void shareImage()} disabled={busy || recap.empty} accessibilityRole="button">
           {busy ? <ActivityIndicator color="#ffffff" /> : <Ionicons name="image-outline" size={18} color="#ffffff" />}
-          <Text style={styles.btnMainText}>Share picture</Text>
+          <Text style={styles.btnMainText}>{tr('Share picture')}</Text>
         </Pressable>
         <Pressable style={[styles.btn, styles.btnGhost]} onPress={shareText} disabled={recap.empty} accessibilityRole="button">
           <Ionicons name="text-outline" size={18} color={colors.accent} />
-          <Text style={styles.btnGhostText}>Share as text</Text>
+          <Text style={styles.btnGhostText}>{tr('Share as text')}</Text>
         </Pressable>
       </View>
-      <Text style={styles.hint}>Only what is on the card is shared: totals, top categories and a few numbers. No entries, notes or account names.</Text>
+      <Text style={styles.hint}>{tr('Only what is on the card is shared: totals, top categories and a few numbers. No entries, notes or account names.')}</Text>
     </ScrollView>
   );
 }
@@ -106,15 +107,15 @@ function SummaryCard({ r }: { r: Recap }) {
   return (
     <View style={styles.cardInner}>
       <View style={styles.cardHead}>
-        <Image source={require('../../assets/splash-icon.png')} style={styles.logo} accessibilityLabel="Kanakku logo" />
+        <Image source={require('../../assets/splash-icon.png')} style={styles.logo} accessibilityLabel={tr('Kanakku logo')} />
         <View style={styles.flex}>
-          <Text style={styles.brand}>Kanakku</Text>
-          <Text style={styles.cardMonth}>{r.title}{r.partial ? ' · so far' : ''}</Text>
+          <Text style={styles.brand}>{tr('Kanakku')}</Text>
+          <Text style={styles.cardMonth}>{r.title}{r.partial ? tr(' · so far') : ''}</Text>
         </View>
       </View>
 
       {r.empty ? (
-        <Text style={styles.emptyText}>No entries in {r.title}.</Text>
+        <Text style={styles.emptyText}>{tr('No entries in {title}.', { title: r.title })}</Text>
       ) : (
         <>
           <Text style={styles.headline} numberOfLines={2} adjustsFontSizeToFit>{headline(r)}</Text>
@@ -123,17 +124,17 @@ function SummaryCard({ r }: { r: Recap }) {
               <View style={styles.rateTrack}>
                 <View style={[styles.rateFill, { width: `${Math.max(0, Math.min(100, r.ratePct))}%`, backgroundColor: good ? CARD.good : CARD.bad }]} />
               </View>
-              <Text style={styles.rateText}>{good ? `${r.ratePct}% of income kept` : 'Overspent'}</Text>
+              <Text style={styles.rateText}>{good ? tr('{ratePct}% of income kept', { ratePct: r.ratePct }) : tr('Overspent')}</Text>
             </View>
           ) : null}
 
           <View style={styles.pair}>
             <View style={styles.pairBox}>
-              <Text style={styles.pairLabel}>Income</Text>
+              <Text style={styles.pairLabel}>{tr('Income')}</Text>
               <Text style={styles.pairValue} numberOfLines={1} adjustsFontSizeToFit>{rupees(r.incomePaise)}</Text>
             </View>
             <View style={styles.pairBox}>
-              <Text style={styles.pairLabel}>Spent</Text>
+              <Text style={styles.pairLabel}>{tr('Spent')}</Text>
               <Text style={styles.pairValue} numberOfLines={1} adjustsFontSizeToFit>{rupees(r.expensePaise)}</Text>
             </View>
           </View>
@@ -147,7 +148,7 @@ function SummaryCard({ r }: { r: Recap }) {
 
           {r.top.length ? (
             <View style={styles.section}>
-              <Text style={styles.sectionTitle}>Top spending</Text>
+              <Text style={styles.sectionTitle}>{tr('Top spending')}</Text>
               {r.top.map((c, i) => (
                 <View key={c.name} style={styles.catRow}>
                   <Text style={styles.catRank}>{i + 1}</Text>
@@ -166,13 +167,13 @@ function SummaryCard({ r }: { r: Recap }) {
           ) : null}
 
           <View style={styles.facts}>
-            <Fact icon="sunny-outline" value={String(r.noSpendDays)} label="no-spend days" />
-            <Fact icon="calendar-outline" value={rupees(r.avgDailyPaise)} label="a day on average" />
-            {r.emiPaidPaise > 0 ? <Fact icon="trending-down-outline" value={rupees(r.emiPaidPaise)} label="paid to debts" /> : <Fact icon="list-outline" value={String(r.entryCount)} label="entries" />}
+            <Fact icon="sunny-outline" value={String(r.noSpendDays)} label={tr('no-spend days')} />
+            <Fact icon="calendar-outline" value={rupees(r.avgDailyPaise)} label={tr('a day on average')} />
+            {r.emiPaidPaise > 0 ? <Fact icon="trending-down-outline" value={rupees(r.emiPaidPaise)} label={tr('paid to debts')} /> : <Fact icon="list-outline" value={String(r.entryCount)} label="entries" />}
           </View>
         </>
       )}
-      <Text style={styles.footer}>Made with Kanakku</Text>
+      <Text style={styles.footer}>{tr('Made with Kanakku')}</Text>
     </View>
   );
 }
@@ -185,15 +186,15 @@ function YearCard({ r }: { r: YearRecap }) {
   return (
     <View style={[styles.cardInner, { backgroundColor: YEAR.bg }]}>
       <View style={styles.cardHead}>
-        <Image source={require('../../assets/splash-icon.png')} style={styles.logo} accessibilityLabel="Kanakku logo" />
+        <Image source={require('../../assets/splash-icon.png')} style={styles.logo} accessibilityLabel={tr('Kanakku logo')} />
         <View style={styles.flex}>
-          <Text style={styles.brand}>Kanakku · year in review</Text>
-          <Text style={styles.cardMonth}>{r.title}{r.sinceMonth ? ` · since ${r.sinceMonth}` : ''}{r.partial ? ' · so far' : ''}</Text>
+          <Text style={styles.brand}>{tr('Kanakku · year in review')}</Text>
+          <Text style={styles.cardMonth}>{r.title}{r.sinceMonth ? tr(' · since {sinceMonth}', { sinceMonth: r.sinceMonth }) : ''}{r.partial ? tr(' · so far') : ''}</Text>
         </View>
       </View>
 
       {r.empty ? (
-        <Text style={styles.emptyText}>No entries in {r.title}.</Text>
+        <Text style={styles.emptyText}>{tr('No entries in {title}.', { title: r.title })}</Text>
       ) : (
         <>
           <Text style={styles.headline} numberOfLines={2} adjustsFontSizeToFit>{headline(r)}</Text>
@@ -202,17 +203,17 @@ function YearCard({ r }: { r: YearRecap }) {
               <View style={styles.rateTrack}>
                 <View style={[styles.rateFill, { width: `${Math.max(0, Math.min(100, r.ratePct))}%`, backgroundColor: good ? CARD.good : CARD.bad }]} />
               </View>
-              <Text style={styles.rateText}>{good ? `${r.ratePct}% of income kept` : 'Overspent'}</Text>
+              <Text style={styles.rateText}>{good ? tr('{ratePct}% of income kept', { ratePct: r.ratePct }) : tr('Overspent')}</Text>
             </View>
           ) : null}
 
           <View style={styles.pair}>
             <View style={styles.pairBox}>
-              <Text style={styles.pairLabel}>Income</Text>
+              <Text style={styles.pairLabel}>{tr('Income')}</Text>
               <Text style={styles.pairValue} numberOfLines={1} adjustsFontSizeToFit>{rupees(r.incomePaise)}</Text>
             </View>
             <View style={styles.pairBox}>
-              <Text style={styles.pairLabel}>Spent</Text>
+              <Text style={styles.pairLabel}>{tr('Spent')}</Text>
               <Text style={styles.pairValue} numberOfLines={1} adjustsFontSizeToFit>{rupees(r.expensePaise)}</Text>
             </View>
           </View>
@@ -225,7 +226,7 @@ function YearCard({ r }: { r: YearRecap }) {
           ) : null}
 
           <View style={styles.section}>
-            <Text style={styles.sectionTitle}>Spending month by month</Text>
+            <Text style={styles.sectionTitle}>{tr('Spending month by month')}</Text>
             <View style={styles.bars}>
               {r.months.map((m) => {
                 const top = r.costliestMonth?.label === m.label;
@@ -243,7 +244,7 @@ function YearCard({ r }: { r: YearRecap }) {
 
           {r.top.length ? (
             <View style={styles.section}>
-              <Text style={styles.sectionTitle}>Top spending</Text>
+              <Text style={styles.sectionTitle}>{tr('Top spending')}</Text>
               {r.top.map((c, i) => (
                 <View key={c.name} style={styles.catRow}>
                   <Text style={[styles.catRank, { color: YEAR.deep }]}>{i + 1}</Text>
@@ -262,19 +263,19 @@ function YearCard({ r }: { r: YearRecap }) {
           ) : null}
 
           <View style={styles.facts}>
-            {r.bestMonth ? <Fact icon="trophy-outline" value={r.bestMonth.label} label={`best month, kept ${rupees(r.bestMonth.savedPaise)}`} /> : null}
-            <Fact icon="calendar-outline" value={rupees(r.avgMonthlyPaise)} label="spent a month" />
-            <Fact icon="sunny-outline" value={String(r.noSpendDays)} label="no-spend days" />
+            {r.bestMonth ? <Fact icon="trophy-outline" value={r.bestMonth.label} label={tr('best month, kept {savedPaise}', { savedPaise: rupees(r.bestMonth.savedPaise) })} /> : null}
+            <Fact icon="calendar-outline" value={rupees(r.avgMonthlyPaise)} label={tr('spent a month')} />
+            <Fact icon="sunny-outline" value={String(r.noSpendDays)} label={tr('no-spend days')} />
           </View>
           {r.emiPaidPaise > 0 || r.goalSavedPaise > 0 ? (
             <View style={styles.facts}>
-              {r.emiPaidPaise > 0 ? <Fact icon="trending-down-outline" value={rupees(r.emiPaidPaise)} label="paid to debts" /> : null}
-              {r.goalSavedPaise > 0 ? <Fact icon="flag-outline" value={rupees(r.goalSavedPaise)} label="into savings goals" /> : null}
+              {r.emiPaidPaise > 0 ? <Fact icon="trending-down-outline" value={rupees(r.emiPaidPaise)} label={tr('paid to debts')} /> : null}
+              {r.goalSavedPaise > 0 ? <Fact icon="flag-outline" value={rupees(r.goalSavedPaise)} label={tr('into savings goals')} /> : null}
             </View>
           ) : null}
         </>
       )}
-      <Text style={styles.footer}>Made with Kanakku</Text>
+      <Text style={styles.footer}>{tr('Made with Kanakku')}</Text>
     </View>
   );
 }

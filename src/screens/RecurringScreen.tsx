@@ -26,6 +26,7 @@ import { parseToPaise, rupees, todayIso } from '../format';
 import { confirmDelete } from '../confirm';
 import { showToast } from '../toast';
 import { colors, radius } from '../theme';
+import { tr } from '../i18n';
 
 export default function RecurringScreen({ onBack }: { onBack: () => void }) {
   const [items, setItems] = useState<Recurring[]>([]);
@@ -63,8 +64,8 @@ export default function RecurringScreen({ onBack }: { onBack: () => void }) {
   const save = () => {
     const paise = parseToPaise(amount);
     const d = Number(day);
-    if (paise === null) return Alert.alert('Check the amount', 'Enter a number such as 18050.');
-    if (!Number.isInteger(d) || d < 1 || d > 31) return Alert.alert('Check the day', 'Use a day from 1 to 31.');
+    if (paise === null) return Alert.alert(tr('Check the amount'), tr('Enter a number such as 18050.'));
+    if (!Number.isInteger(d) || d < 1 || d > 31) return Alert.alert(tr('Check the day'), tr('Use a day from 1 to 31.'));
     if (categoryId === null || accountId === null) return;
     const fields = { kind, amountPaise: paise, categoryId, accountId, day: d, note: note.trim() };
     if (editId !== null) updateRecurring(editId, fields);
@@ -74,7 +75,7 @@ export default function RecurringScreen({ onBack }: { onBack: () => void }) {
     setAmount('');
     setNote('');
     setEditId(null);
-    showToast(added > 0 ? `Saved. ${added} entr${added === 1 ? 'y' : 'ies'} for this month added.` : 'Recurring item saved');
+    showToast(added > 0 ? tr('Saved. {added} entr{v} for this month added.', { added: added, v: added === 1 ? 'y' : 'ies' }) : tr('Recurring item saved'));
   };
 
   const startEdit = (r: Recurring) => {
@@ -95,11 +96,11 @@ export default function RecurringScreen({ onBack }: { onBack: () => void }) {
   };
 
   const remove = (r: Recurring) =>
-    confirmDelete('Delete this recurring item?', 'Entries it already added stay in Entries. You can undo right after.', () => {
+    confirmDelete(tr('Delete this recurring item?'), tr('Entries it already added stay in Entries. You can undo right after.'), () => {
       const snap = takeSnapshot('recurring', r.id);
       deleteRecurring(r.id);
       setItems(listRecurring());
-      showToast('Recurring item deleted', { label: 'Undo', onPress: () => { restoreSnapshot(snap); setItems(listRecurring()); } });
+      showToast(tr('Recurring item deleted'), { label: tr('Undo'), onPress: () => { restoreSnapshot(snap); setItems(listRecurring()); } });
     });
 
   const toggle = (r: Recurring) => {
@@ -109,53 +110,52 @@ export default function RecurringScreen({ onBack }: { onBack: () => void }) {
 
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
-      <BackHeader title="Recurring items" onBack={onBack} />
+      <BackHeader title={tr('Recurring items')} onBack={onBack} />
       <Text style={styles.meta}>
-        Each month, on the chosen day, an entry is added automatically the next time you open the app.
-      </Text>
+        {tr('Each month, on the chosen day, an entry is added automatically the next time you open the app.')}</Text>
 
       {items.map((r) => (
         <View key={r.id} style={[styles.card, !r.active && styles.off]}>
           <View style={styles.flex}>
             <Text style={styles.name}>{r.categoryName}{r.note ? ` · ${r.note}` : ''}</Text>
-            <Text style={styles.meta}>Day {r.day} · {r.accountName}{r.active ? '' : ' · paused'}</Text>
+            <Text style={styles.meta}>{tr('Day {day} · {accountName}{v}', { day: r.day, accountName: r.accountName, v: r.active ? '' : tr(' · paused') })}</Text>
           </View>
           <Text style={[styles.amt, { color: r.kind === 'income' ? colors.income : colors.expense }]}>
             {rupees(r.amountPaise)}
           </Text>
-          <Pressable hitSlop={{ top: 12, bottom: 12, left: 10, right: 10 }} onPress={() => startEdit(r)}><Text style={styles.link}>Edit</Text></Pressable>
-          <Pressable hitSlop={{ top: 12, bottom: 12, left: 10, right: 10 }} onPress={() => toggle(r)}><Text style={styles.link}>{r.active ? 'Pause' : 'Resume'}</Text></Pressable>
-          <Pressable hitSlop={{ top: 12, bottom: 12, left: 10, right: 10 }} onPress={() => remove(r)}><Text style={styles.danger}>Delete</Text></Pressable>
+          <Pressable hitSlop={{ top: 12, bottom: 12, left: 10, right: 10 }} onPress={() => startEdit(r)}><Text style={styles.link}>{tr('Edit')}</Text></Pressable>
+          <Pressable hitSlop={{ top: 12, bottom: 12, left: 10, right: 10 }} onPress={() => toggle(r)}><Text style={styles.link}>{r.active ? tr('Pause') : tr('Resume')}</Text></Pressable>
+          <Pressable hitSlop={{ top: 12, bottom: 12, left: 10, right: 10 }} onPress={() => remove(r)}><Text style={styles.danger}>{tr('Delete')}</Text></Pressable>
         </View>
       ))}
       {items.length === 0 ? (
-        <EmptyState icon="repeat" title="No recurring items yet" text="Add rent, salary or EMIs below and they are entered for you each month." />
+        <EmptyState icon="repeat" title={tr('No recurring items yet')} text={tr('Add rent, salary or EMIs below and they are entered for you each month.')} />
       ) : null}
 
-      <Text style={styles.h2}>{editId !== null ? 'Edit recurring item' : 'Add a recurring item'}</Text>
+      <Text style={styles.h2}>{editId !== null ? tr('Edit recurring item') : tr('Add a recurring item')}</Text>
       <View style={styles.toggle}>
         {(['expense', 'income'] as Kind[]).map((k) => (
           <Pressable key={k} style={[styles.toggleBtn, kind === k && styles.toggleOn]} onPress={() => pickKind(k)}>
-            <Text style={[styles.toggleText, kind === k && styles.toggleTextOn]}>{k === 'expense' ? 'Expense' : 'Income'}</Text>
+            <Text style={[styles.toggleText, kind === k && styles.toggleTextOn]}>{k === 'expense' ? tr('Expense') : tr('Income')}</Text>
           </Pressable>
         ))}
       </View>
-      <Text style={styles.label}>Amount (₹)</Text>
+      <Text style={styles.label}>{tr('Amount (₹)')}</Text>
       <AmountInput value={amount} onChangeText={setAmount} placeholder="18,050" />
-      <Text style={styles.label}>Category</Text>
+      <Text style={styles.label}>{tr('Category')}</Text>
       <CategoryPicker categories={categories} value={categoryId} onChange={setCategoryId} />
-      <Text style={styles.label}>Account</Text>
+      <Text style={styles.label}>{tr('Account')}</Text>
       <View style={styles.chips}>
         {accounts.map((a) => (
           <Chip key={a.id} label={a.name} selected={accountId === a.id} onPress={() => setAccountId(a.id)} />
         ))}
       </View>
-      <Text style={styles.label}>Day of month (1 to 31; short months use their last day)</Text>
+      <Text style={styles.label}>{tr('Day of month (1 to 31; short months use their last day)')}</Text>
       <TextInput style={styles.input} value={day} onChangeText={setDay} keyboardType="number-pad" returnKeyType="next" onSubmitEditing={() => noteRef.current?.focus()} />
-      <Text style={styles.label}>Note (optional)</Text>
-      <TextInput ref={noteRef} style={styles.input} value={note} onChangeText={setNote} placeholder="e.g. Chennai rent" placeholderTextColor={colors.muted} returnKeyType="done" onSubmitEditing={save} />
-      <Button title={editId !== null ? 'Save changes' : 'Save recurring item'} onPress={save} />
-      {editId !== null ? <Pressable hitSlop={{ top: 12, bottom: 12, left: 10, right: 10 }} onPress={cancelEdit}><Text style={styles.link}>Cancel editing</Text></Pressable> : null}
+      <Text style={styles.label}>{tr('Note (optional)')}</Text>
+      <TextInput ref={noteRef} style={styles.input} value={note} onChangeText={setNote} placeholder={tr('e.g. Chennai rent')} placeholderTextColor={colors.muted} returnKeyType="done" onSubmitEditing={save} />
+      <Button title={editId !== null ? tr('Save changes') : tr('Save recurring item')} onPress={save} />
+      {editId !== null ? <Pressable hitSlop={{ top: 12, bottom: 12, left: 10, right: 10 }} onPress={cancelEdit}><Text style={styles.link}>{tr('Cancel editing')}</Text></Pressable> : null}
     </ScrollView>
   );
 }

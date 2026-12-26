@@ -35,6 +35,14 @@
       "expo-font",
       "expo-sharing",
       "expo-secure-store",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Kanakku uses your photos only when you attach a receipt to an entry.",
+          "cameraPermission": "Kanakku uses the camera only when you take a photo of a receipt.",
+          "microphonePermission": false
+        }
+      ],
       "@react-native-community/datetimepicker",
       [
         "expo-splash-screen",

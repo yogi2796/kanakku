@@ -19,6 +19,7 @@ import AmountInput from '../components/AmountInput';
 import DateField from '../components/DateField';
 import { parseToPaise, rupees, todayIso } from '../format';
 import { colors, radius } from '../theme';
+import { tr } from '../i18n';
 
 export default function AccountsScreen({ onBack }: { onBack: () => void }) {
   const [accounts, setAccounts] = useState<AccountBalance[]>(listAccountBalances);
@@ -39,7 +40,7 @@ export default function AccountsScreen({ onBack }: { onBack: () => void }) {
   const saveOpening = (id: number) => {
     const raw = openingText.trim();
     const paise = raw === '' || raw === '0' ? 0 : parseToPaise(raw);
-    if (paise === null) return Alert.alert('Check the amount', 'Enter a number such as 25000, or 0.');
+    if (paise === null) return Alert.alert(tr('Check the amount'), tr('Enter a number such as 25000, or 0.'));
     setOpeningBalance(id, paise);
     setOpeningFor(null);
     reload();
@@ -47,21 +48,21 @@ export default function AccountsScreen({ onBack }: { onBack: () => void }) {
 
   const transfer = () => {
     const paise = parseToPaise(amount);
-    if (paise === null) return Alert.alert('Check the amount', 'Enter a number such as 5000.');
+    if (paise === null) return Alert.alert(tr('Check the amount'), tr('Enter a number such as 5000.'));
     if (fromId === null || toId === null) return;
     const err = addTransfer({ fromId, toId, amountPaise: paise, date, note: note.trim() });
-    if (err) return Alert.alert('Cannot transfer', err);
+    if (err) return Alert.alert(tr('Cannot transfer'), err);
     setAmount('');
     setNote('');
     reload();
   };
 
   const remove = (t: Transfer) =>
-    confirmDelete(`Delete this transfer of ${rupees(t.amountPaise)}?`, `${t.fromName} to ${t.toName}. You can undo right after.`, () => {
+    confirmDelete(tr('Delete this transfer of {amountPaise}?', { amountPaise: rupees(t.amountPaise) }), tr('{fromName} to {toName}. You can undo right after.', { fromName: t.fromName, toName: t.toName }), () => {
       const snap = takeSnapshot('transfer', t.id);
       deleteTransfer(t.id);
       reload();
-      showToast(`Transfer deleted: ${rupees(t.amountPaise)}`, { label: 'Undo', onPress: () => { restoreSnapshot(snap); reload(); } });
+      showToast(tr('Transfer deleted: {amountPaise}', { amountPaise: rupees(t.amountPaise) }), { label: tr('Undo'), onPress: () => { restoreSnapshot(snap); reload(); } });
     });
 
   const chips = (selected: number | null, pick: (id: number) => void) => (
@@ -73,11 +74,9 @@ export default function AccountsScreen({ onBack }: { onBack: () => void }) {
   );
 
   return (
-    <Shell title="Account balances" onBack={onBack}>
+    <Shell title={tr('Account balances')} onBack={onBack}>
       <Text style={styles.meta}>
-        Balance = opening balance + income - expenses, adjusted for transfers. Set each opening balance to what the account
-        holds before your first entry.
-      </Text>
+        {tr('Balance = opening balance + income - expenses, adjusted for transfers. Set each opening balance to what the account holds before your first entry.')}</Text>
       {accounts.map((a) => (
         <View key={a.id} style={styles.card}>
           <View style={styles.row}>
@@ -87,42 +86,42 @@ export default function AccountsScreen({ onBack }: { onBack: () => void }) {
           {openingFor === a.id ? (
             <View style={styles.row}>
               <View style={styles.flex}>
-                <AmountInput onCard value={openingText} onChangeText={setOpeningText} placeholder="Opening balance" />
+                <AmountInput onCard value={openingText} onChangeText={setOpeningText} placeholder={tr('Opening balance')} />
               </View>
-              <Pressable hitSlop={{ top: 12, bottom: 12, left: 10, right: 10 }} onPress={() => saveOpening(a.id)}><Text style={styles.link}>Save</Text></Pressable>
-              <Pressable onPress={() => setOpeningFor(null)}><Text style={styles.meta}>Cancel</Text></Pressable>
+              <Pressable hitSlop={{ top: 12, bottom: 12, left: 10, right: 10 }} onPress={() => saveOpening(a.id)}><Text style={styles.link}>{tr('Save')}</Text></Pressable>
+              <Pressable onPress={() => setOpeningFor(null)}><Text style={styles.meta}>{tr('Cancel')}</Text></Pressable>
             </View>
           ) : (
             <Pressable onPress={() => { setOpeningFor(a.id); setOpeningText(a.openingPaise ? String(a.openingPaise / 100) : ''); }}>
-              <Text style={styles.link}>Opening balance {rupees(a.openingPaise)} · change</Text>
+              <Text style={styles.link}>{tr('Opening balance {openingPaise} · change', { openingPaise: rupees(a.openingPaise) })}</Text>
             </Pressable>
           )}
         </View>
       ))}
 
       <View style={styles.card}>
-        <Text style={styles.name}>Move money between accounts</Text>
-        <Text style={styles.meta}>From</Text>
+        <Text style={styles.name}>{tr('Move money between accounts')}</Text>
+        <Text style={styles.meta}>{tr('From')}</Text>
         {chips(fromId, setFromId)}
-        <Text style={styles.meta}>To</Text>
+        <Text style={styles.meta}>{tr('To')}</Text>
         {chips(toId, setToId)}
-        <AmountInput onCard value={amount} onChangeText={setAmount} placeholder="Amount" />
+        <AmountInput onCard value={amount} onChangeText={setAmount} placeholder={tr('Amount')} />
         <DateField onCard chips value={date} onChange={setDate} />
-        <TextInput style={styles.input} value={note} onChangeText={setNote} placeholder="Note (optional)" placeholderTextColor={colors.muted} />
-        <Pressable style={styles.btn} onPress={transfer}><Text style={styles.btnText}>Record transfer</Text></Pressable>
-        <Text style={styles.meta}>Transfers change balances only. They are not income or spending.</Text>
+        <TextInput style={styles.input} value={note} onChangeText={setNote} placeholder={tr('Note (optional)')} placeholderTextColor={colors.muted} />
+        <Pressable style={styles.btn} onPress={transfer}><Text style={styles.btnText}>{tr('Record transfer')}</Text></Pressable>
+        <Text style={styles.meta}>{tr('Transfers change balances only. They are not income or spending.')}</Text>
       </View>
 
       {transfers.length > 0 ? (
         <View style={styles.card}>
-          <Text style={styles.name}>Recent transfers</Text>
+          <Text style={styles.name}>{tr('Recent transfers')}</Text>
           {transfers.map((t) => (
             <View key={t.id} style={styles.row}>
               <View style={styles.flex}>
                 <Text style={styles.text}>{t.fromName} → {t.toName} · {rupees(t.amountPaise)}</Text>
                 <Text style={styles.meta}>{t.date}{t.note ? ` · ${t.note}` : ''}</Text>
               </View>
-              <Pressable hitSlop={{ top: 12, bottom: 12, left: 10, right: 10 }} onPress={() => remove(t)}><Text style={styles.danger}>Delete</Text></Pressable>
+              <Pressable hitSlop={{ top: 12, bottom: 12, left: 10, right: 10 }} onPress={() => remove(t)}><Text style={styles.danger}>{tr('Delete')}</Text></Pressable>
             </View>
           ))}
         </View>

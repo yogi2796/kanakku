@@ -2,6 +2,7 @@ import { Directory, File } from 'expo-file-system';
 import { exportAll, getSetting, importAll, setSetting } from './db';
 import { todayIso } from './format';
 import { AUTO_PREFIX, autoBackupDue, autoFileName, namesToDelete, newestName } from './autobackupLogic';
+import { tr } from './i18n';
 
 // Automatic backup: once a day, on opening the app, a copy of all data is written into a folder you chose
 // (for example a Google Drive or Dropbox folder, or Downloads). Only the newest 7 copies are kept.
@@ -26,7 +27,7 @@ export async function chooseBackupFolder(): Promise<string | null> {
     setSetting('auto_backup_last', ''); // write one at the next opportunity
     return null;
   } catch {
-    return 'No folder was chosen.';
+    return tr('No folder was chosen.');
   }
 }
 
@@ -77,15 +78,15 @@ export async function restoreFromFolder(): Promise<string | null> {
   try {
     dir = await Directory.pickDirectoryAsync();
   } catch {
-    return 'No folder was chosen.';
+    return tr('No folder was chosen.');
   }
   try {
     const files = dir.list().filter((x): x is File => x instanceof File);
     const newest = newestName(files.map((f) => f.name));
-    if (!newest) return `No automatic backup (${AUTO_PREFIX}...json) was found in that folder.`;
+    if (!newest) return tr('No automatic backup ({AUTOPREFIX}...json) was found in that folder.', { AUTOPREFIX: AUTO_PREFIX });
     const file = files.find((f) => f.name === newest)!;
     return importAll(await file.text());
   } catch {
-    return 'The backup in that folder could not be read.';
+    return tr('The backup in that folder could not be read.');
   }
 }

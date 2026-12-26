@@ -30,6 +30,7 @@ import ProgressBar from '../components/ProgressBar';
 import { AddButton, IconBubble, IconName, Panel, SectionHeader, shared } from '../components/Display';
 import { Button, Chip } from '../components/ui';
 import { colors, radius, tint } from '../theme';
+import { tr } from '../i18n';
 
 type Sub = { t: 'list' } | { t: 'form'; id: number | null } | { t: 'detail'; id: number };
 type Moving = { goal: Goal; dir: 1 | -1 };
@@ -39,17 +40,17 @@ export function planLine(g: Goal, p: GoalPlan): string {
   const by = g.targetMonth ? monthLabel(g.targetMonth) : '';
   switch (p.status) {
     case 'reached':
-      return 'Target reached';
+      return tr('Target reached');
     case 'overdue':
-      return `${by} has passed · ${rupees(p.remainingPaise)} still to go`;
+      return tr('{by} has passed · {amount} still to go', { by, amount: rupees(p.remainingPaise) });
     case 'ontrack':
-      return `On track · this month's ${rupees(p.monthlyPaise ?? 0)} is in`;
+      return tr("On track · this month's {amount} is in", { amount: rupees(p.monthlyPaise ?? 0) });
     case 'todo':
-      return `Save ${rupees(p.thisMonthLeftPaise)} more this month · ${rupees(p.monthlyPaise ?? 0)} a month till ${by}`;
+      return tr('Save {left} more this month · {monthly} a month till {by}', { left: rupees(p.thisMonthLeftPaise), monthly: rupees(p.monthlyPaise ?? 0), by });
     case 'open':
-      if (!g.targetPaise) return 'No target · save what you like';
-      if (p.etaMonth) return `At ${rupees(p.pacePaise)} a month, there by ${monthLabel(p.etaMonth)}`;
-      return `${rupees(p.remainingPaise)} to go · no month set`;
+      if (!g.targetPaise) return tr('No target · save what you like');
+      if (p.etaMonth) return tr('At {pace} a month, there by {month}', { pace: rupees(p.pacePaise), month: monthLabel(p.etaMonth) });
+      return tr('{amount} to go · no month set', { amount: rupees(p.remainingPaise) });
   }
 }
 
@@ -57,7 +58,7 @@ export function planLine(g: Goal, p: GoalPlan): string {
 function paceWarning(g: Goal, p: GoalPlan): string | null {
   if (!g.targetMonth || (p.status !== 'todo' && p.status !== 'ontrack') || !p.etaMonth || p.pacePaise === 0) return null;
   if (p.etaMonth <= g.targetMonth) return null;
-  return `At your recent ${rupees(p.pacePaise)} a month you would get there in ${monthLabel(p.etaMonth)}, after your target.`;
+  return tr('At your recent {pace} a month you would get there in {month}, after your target.', { pace: rupees(p.pacePaise), month: monthLabel(p.etaMonth) });
 }
 
 export default function GoalsScreen({ onBack }: { onBack: () => void }) {
@@ -80,7 +81,7 @@ export default function GoalsScreen({ onBack }: { onBack: () => void }) {
   const move = (g: Goal, deltaPaise: number, date: string, accountId: number | null) => {
     const before = goalPlan(g, today);
     const err = moveGoalMoney(g.id, deltaPaise, date, accountId);
-    if (err) return Alert.alert('Cannot do that', err);
+    if (err) return Alert.alert(tr('Cannot do that'), err);
     success();
     setMoving(null);
     const fresh = listGoals(todayIso());
@@ -88,8 +89,8 @@ export default function GoalsScreen({ onBack }: { onBack: () => void }) {
     const after = fresh.find((x) => x.id === g.id);
     const reached = before.status !== 'reached' && after && goalPlan(after, today).status === 'reached';
     const moveId = listGoalMoves(g.id)[0]?.id;
-    showToast(reached ? `${g.name}: target reached!` : deltaPaise > 0 ? `${rupees(deltaPaise)} saved to ${g.name}` : `${rupees(-deltaPaise)} taken from ${g.name}`, {
-      label: 'Undo',
+    showToast(reached ? tr('{name}: target reached!', { name: g.name }) : deltaPaise > 0 ? tr('{deltaPaise} saved to {name}', { deltaPaise: rupees(deltaPaise), name: g.name }) : tr('{rupees} taken from {name}', { rupees: rupees(-deltaPaise), name: g.name }), {
+      label: tr('Undo'),
       onPress: () => { if (moveId) deleteGoalMove(moveId); reload(); },
     });
   };
@@ -113,33 +114,33 @@ export default function GoalsScreen({ onBack }: { onBack: () => void }) {
     const g = goals.find((x) => x.id === sub.id);
     if (!g) return null;
     const remove = () =>
-      confirmDelete(`Delete ${g.name}?`, 'The goal and its history are removed. Entries it already added stay in Entries. You can undo right after.', () => {
+      confirmDelete(tr('Delete {name}?', { name: g.name }), tr('The goal and its history are removed. Entries it already added stay in Entries. You can undo right after.'), () => {
         const snap = takeSnapshot('goal', g.id);
         deleteGoal(g.id);
         setSub({ t: 'list' });
         reload();
-        showToast(`Deleted ${g.name}`, { label: 'Undo', onPress: () => { restoreSnapshot(snap); reload(); } });
+        showToast(tr('Deleted {name}', { name: g.name }), { label: tr('Undo'), onPress: () => { restoreSnapshot(snap); reload(); } });
       });
     const removeMove = (m: GoalMove) =>
       confirmDelete(
-        `Delete this ${m.amountPaise > 0 ? 'saving' : 'withdrawal'} of ${rupees(Math.abs(m.amountPaise))}?`,
-        'Its entry in Entries is deleted too. You can undo right after.',
+        tr('Delete this {v} of {rupees}?', { v: m.amountPaise > 0 ? 'saving' : 'withdrawal', rupees: rupees(Math.abs(m.amountPaise)) }),
+        tr('Its entry in Entries is deleted too. You can undo right after.'),
         () => {
           const snap = takeSnapshot('goalmove', m.id);
           deleteGoalMove(m.id);
           reload();
-          showToast('Deleted', { label: 'Undo', onPress: () => { restoreSnapshot(snap); reload(); } });
+          showToast(tr('Deleted'), { label: tr('Undo'), onPress: () => { restoreSnapshot(snap); reload(); } });
         },
       );
     const toggleClosed = () => {
       if (g.closedAt) {
         setGoalClosed(g.id, null);
         reload();
-        return showToast(`${g.name} is open again`);
+        return showToast(tr('{name} is open again', { name: g.name }));
       }
-      Alert.alert(`Close ${g.name}?`, 'It moves to Closed goals with its history and stops counting in the forecast. You can open it again any time.', [
-        { text: 'Cancel', style: 'cancel' },
-        { text: 'Close goal', onPress: () => { setGoalClosed(g.id, today); setSub({ t: 'list' }); reload(); showToast(`Closed ${g.name}`, { label: 'Undo', onPress: () => { setGoalClosed(g.id, null); reload(); } }); } },
+      Alert.alert(tr('Close {name}?', { name: g.name }), tr('It moves to Closed goals with its history and stops counting in the forecast. You can open it again any time.'), [
+        { text: tr('Cancel'), style: 'cancel' },
+        { text: tr('Close goal'), onPress: () => { setGoalClosed(g.id, today); setSub({ t: 'list' }); reload(); showToast(tr('Closed {name}', { name: g.name }), { label: tr('Undo'), onPress: () => { setGoalClosed(g.id, null); reload(); } }); } },
       ]);
     };
     return (
@@ -179,7 +180,7 @@ export default function GoalsScreen({ onBack }: { onBack: () => void }) {
     const warn = p.status === 'overdue' || p.status === 'todo';
     return (
       <Pressable key={g.id} style={styles.goalCard} onPress={() => setSub({ t: 'detail', id: g.id })} accessibilityRole="button"
-        accessibilityLabel={`${g.name}, ${rupees(g.savedPaise)} saved${g.targetPaise ? ` of ${rupees(g.targetPaise)}` : ''}. ${planLine(g, p)}`}>
+        accessibilityLabel={tr('{name}, {savedPaise} saved{v}. {planLine}', { name: g.name, savedPaise: rupees(g.savedPaise), v: g.targetPaise ? tr(' of {targetPaise}', { targetPaise: rupees(g.targetPaise) }) : '', planLine: planLine(g, p) })}>
         <View style={styles.rowTop}>
           <IconBubble name={look.icon as IconName} color={look.color} size={42} />
           <View style={styles.flex}>
@@ -188,7 +189,7 @@ export default function GoalsScreen({ onBack }: { onBack: () => void }) {
           </View>
           <View style={styles.right}>
             <Text style={styles.amt}>{rupees(g.savedPaise)}</Text>
-            <Text style={shared.rowSub}>{g.targetPaise ? `of ${rupees(g.targetPaise)}` : 'saved'}</Text>
+            <Text style={shared.rowSub}>{g.targetPaise ? tr('of {targetPaise}', { targetPaise: rupees(g.targetPaise) }) : 'saved'}</Text>
           </View>
         </View>
         {g.targetPaise ? (
@@ -199,9 +200,9 @@ export default function GoalsScreen({ onBack }: { onBack: () => void }) {
         ) : null}
         {p.status !== 'reached' ? (
           <View style={styles.quickRow}>
-            <Pressable style={[styles.quickBtn, { backgroundColor: tint(look.color, 0.14) }]} onPress={() => setMoving({ goal: g, dir: 1 })} accessibilityRole="button" accessibilityLabel={`Add money to ${g.name}`}>
+            <Pressable style={[styles.quickBtn, { backgroundColor: tint(look.color, 0.14) }]} onPress={() => setMoving({ goal: g, dir: 1 })} accessibilityRole="button" accessibilityLabel={tr('Add money to {name}', { name: g.name })}>
               <Ionicons name="add" size={16} color={look.color} />
-              <Text style={[styles.quickText, { color: look.color }]}>{warn && p.thisMonthLeftPaise ? `Add ${rupees(p.thisMonthLeftPaise)}` : 'Add money'}</Text>
+              <Text style={[styles.quickText, { color: look.color }]}>{warn && p.thisMonthLeftPaise ? tr('Add {thisMonthLeftPaise}', { thisMonthLeftPaise: rupees(p.thisMonthLeftPaise) }) : tr('Add money')}</Text>
             </Pressable>
           </View>
         ) : null}
@@ -212,13 +213,13 @@ export default function GoalsScreen({ onBack }: { onBack: () => void }) {
   return (
     <>
       <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
-        <BackHeader title="Savings goals" onBack={onBack} />
+        <BackHeader title={tr('Savings goals')} onBack={onBack} />
         <View style={[shared.hero, { backgroundColor: '#d97706', shadowColor: '#d97706' }]}>
-          <Text style={shared.heroLabel}>Saved in goals</Text>
+          <Text style={shared.heroLabel}>{tr('Saved in goals')}</Text>
           <Text style={shared.heroAmount} numberOfLines={1} adjustsFontSizeToFit>{rupees(saved)}</Text>
           {target > 0 ? <ProgressBar pct={Math.min(100, Math.floor((saved / target) * 100))} height={6} color="#ffffff" trackColor={shared.heroTrack.backgroundColor} /> : null}
           <Text style={shared.heroCaption}>
-            {open.length ? `${open.length} ${open.length === 1 ? 'goal' : 'goals'}${target > 0 ? ` · ${rupees(target)} in targets` : ''}` : 'Start a goal for something you want to buy or a fund you want to build.'}
+            {open.length ? `${open.length} ${open.length === 1 ? 'goal' : 'goals'}${target > 0 ? ` · ${rupees(target)} in targets` : ''}` : tr('Start a goal for something you want to buy or a fund you want to build.')}
           </Text>
           {open.length ? (
             <View style={shared.statRow}>
@@ -226,15 +227,15 @@ export default function GoalsScreen({ onBack }: { onBack: () => void }) {
                 <View style={shared.stat}>
                   <View style={shared.statIcon}><Ionicons name="calendar" size={16} color="#d97706" /></View>
                   <View style={styles.flex}>
-                    <Text style={shared.statLabel}>Still to save this month</Text>
-                    <Text style={shared.statValue} numberOfLines={1} adjustsFontSizeToFit>{toSave ? rupees(toSave) : 'All done'}</Text>
+                    <Text style={shared.statLabel}>{tr('Still to save this month')}</Text>
+                    <Text style={shared.statValue} numberOfLines={1} adjustsFontSizeToFit>{toSave ? rupees(toSave) : tr('All done')}</Text>
                   </View>
                 </View>
               ) : null}
               <View style={shared.stat}>
                 <View style={shared.statIcon}><Ionicons name="arrow-up" size={16} color={colors.income} /></View>
                 <View style={styles.flex}>
-                  <Text style={shared.statLabel}>Saved this month</Text>
+                  <Text style={shared.statLabel}>{tr('Saved this month')}</Text>
                   <Text style={shared.statValue} numberOfLines={1} adjustsFontSizeToFit>{rupees(thisMonth)}</Text>
                 </View>
               </View>
@@ -246,31 +247,30 @@ export default function GoalsScreen({ onBack }: { onBack: () => void }) {
 
         {reached.length ? (
           <View style={styles.group}>
-            <SectionHeader icon="trophy-outline" color={colors.income} title={`Reached (${reached.length})`} />
+            <SectionHeader icon="trophy-outline" color={colors.income} title={tr('Reached ({length})', { length: reached.length })} />
             {reached.map(card)}
           </View>
         ) : null}
 
         {goals.length === 0 ? (
           <Panel>
-            <EmptyState icon="flag-outline" title="No savings goals yet" text="Pick what you are saving for and by when. The app works out how much to put aside each month and keeps it out of your free-to-spend money." />
+            <EmptyState icon="flag-outline" title={tr('No savings goals yet')} text={tr('Pick what you are saving for and by when. The app works out how much to put aside each month and keeps it out of your free-to-spend money.')} />
           </Panel>
         ) : null}
 
-        <AddButton label="New goal" onPress={() => setSub({ t: 'form', id: null })} />
+        <AddButton label={tr('New goal')} onPress={() => setSub({ t: 'form', id: null })} />
 
         {closed.length ? (
           <View style={styles.group}>
             <Pressable onPress={() => setShowClosed(!showClosed)} accessibilityRole="button" accessibilityState={{ expanded: showClosed }}>
-              <SectionHeader icon={showClosed ? 'chevron-down' : 'chevron-forward'} color={colors.muted} title={`Closed (${closed.length})`} right={showClosed ? 'Hide' : 'Show'} />
+              <SectionHeader icon={showClosed ? 'chevron-down' : 'chevron-forward'} color={colors.muted} title={tr('Closed ({length})', { length: closed.length })} right={showClosed ? tr('Hide') : tr('Show')} />
             </Pressable>
             {showClosed ? closed.map(card) : null}
           </View>
         ) : null}
 
         <Text style={styles.hint}>
-          Adding money records a Savings expense in Entries, and taking it out records income, so your balance stays right. Deleting that entry updates the goal.
-        </Text>
+          {tr('Adding money records a Savings expense in Entries, and taking it out records income, so your balance stays right. Deleting that entry updates the goal.')}</Text>
       </ScrollView>
       {sheet}
     </>
@@ -295,54 +295,54 @@ function GoalDetail(props: {
       <View style={[shared.hero, { backgroundColor: hero, shadowColor: hero }]}>
         <View style={styles.heroTop}>
           <View style={styles.heroIcon}><Ionicons name={(done ? 'trophy' : look.icon) as IconName} size={22} color={hero} /></View>
-          <Text style={[shared.heroLabel, styles.flex]}>{done ? 'Target reached' : g.closedAt ? 'Closed goal' : 'Saved so far'}</Text>
+          <Text style={[shared.heroLabel, styles.flex]}>{done ? tr('Target reached') : g.closedAt ? tr('Closed goal') : tr('Saved so far')}</Text>
           {g.targetPaise ? <Text style={styles.heroPct}>{p.pct}%</Text> : null}
         </View>
         <Text style={shared.heroAmount} numberOfLines={1} adjustsFontSizeToFit>{rupees(g.savedPaise)}</Text>
         {g.targetPaise ? <ProgressBar pct={p.pct} height={8} color="#ffffff" trackColor={shared.heroTrack.backgroundColor} /> : null}
-        <Text style={shared.heroCaption}>{g.targetPaise ? `of ${rupees(g.targetPaise)} · ${planLine(g, p)}` : planLine(g, p)}</Text>
+        <Text style={shared.heroCaption}>{g.targetPaise ? tr('of {targetPaise} · {planLine}', { targetPaise: rupees(g.targetPaise), planLine: planLine(g, p) }) : planLine(g, p)}</Text>
       </View>
 
       {!g.closedAt ? (
         <View style={styles.actionRow}>
           <Pressable style={[styles.bigBtn, { backgroundColor: colors.income }]} onPress={() => props.onMove(1)} accessibilityRole="button">
             <Ionicons name="add-circle" size={20} color="#ffffff" />
-            <Text style={styles.bigBtnText}>Add money</Text>
+            <Text style={styles.bigBtnText}>{tr('Add money')}</Text>
           </Pressable>
           <Pressable style={[styles.bigBtn, styles.bigBtnAlt]} onPress={() => props.onMove(-1)} disabled={g.savedPaise <= 0} accessibilityRole="button" accessibilityState={{ disabled: g.savedPaise <= 0 }}>
             <Ionicons name="remove-circle-outline" size={20} color={g.savedPaise > 0 ? colors.text : colors.muted} />
-            <Text style={[styles.bigBtnText, { color: g.savedPaise > 0 ? colors.text : colors.muted }]}>Take out</Text>
+            <Text style={[styles.bigBtnText, { color: g.savedPaise > 0 ? colors.text : colors.muted }]}>{tr('Take out')}</Text>
           </Pressable>
         </View>
       ) : null}
 
       {g.targetPaise && !done ? (
         <Panel accent={p.status === 'overdue' ? colors.expense : look.color}>
-          <SectionHeader icon="analytics-outline" color={look.color} title="Plan" />
-          <Info icon="flag-outline" label="Still to go" value={rupees(p.remainingPaise)} />
-          <Info icon="calendar-outline" label="Reach it by" value={g.targetMonth ? monthLabel(g.targetMonth) : 'No month set'} />
+          <SectionHeader icon="analytics-outline" color={look.color} title={tr('Plan')} />
+          <Info icon="flag-outline" label={tr('Still to go')} value={rupees(p.remainingPaise)} />
+          <Info icon="calendar-outline" label={tr('Reach it by')} value={g.targetMonth ? monthLabel(g.targetMonth) : 'No month set'} />
           {p.monthlyPaise !== null && p.status !== 'overdue' ? (
-            <Info icon="repeat" label="Each month" value={`${rupees(p.monthlyPaise)} for ${p.monthsLeft} ${p.monthsLeft === 1 ? 'month' : 'months'}`} />
+            <Info icon="repeat" label={tr('Each month')} value={`${rupees(p.monthlyPaise)} for ${p.monthsLeft} ${p.monthsLeft === 1 ? 'month' : 'months'}`} />
           ) : null}
-          {g.targetMonth ? <Info icon="today-outline" label="This month" value={p.thisMonthLeftPaise ? `${rupees(p.thisMonthLeftPaise)} still to save` : `Done · ${rupees(g.monthPaise)} saved`} /> : null}
-          {p.pacePaise > 0 ? <Info icon="speedometer-outline" label="Recent pace" value={`${rupees(p.pacePaise)} a month`} /> : null}
+          {g.targetMonth ? <Info icon="today-outline" label={tr('This month')} value={p.thisMonthLeftPaise ? `${rupees(p.thisMonthLeftPaise)} still to save` : `Done · ${rupees(g.monthPaise)} saved`} /> : null}
+          {p.pacePaise > 0 ? <Info icon="speedometer-outline" label={tr('Recent pace')} value={`${rupees(p.pacePaise)} a month`} /> : null}
           {warn ? <Text style={styles.warn}>{warn}</Text> : null}
-          {!g.targetMonth ? <Text style={shared.rowSub}>Set a month in Edit to get a monthly amount, and to have it kept aside in the forecast.</Text> : null}
+          {!g.targetMonth ? <Text style={shared.rowSub}>{tr('Set a month in Edit to get a monthly amount, and to have it kept aside in the forecast.')}</Text> : null}
         </Panel>
       ) : null}
 
       <Panel>
-        <SectionHeader icon="time-outline" color={colors.accent} title="History" />
-        {history.length === 0 && !g.startPaise ? <Text style={shared.rowSub}>Nothing saved yet. Tap Add money when you put some aside.</Text> : null}
+        <SectionHeader icon="time-outline" color={colors.accent} title={tr('History')} />
+        {history.length === 0 && !g.startPaise ? <Text style={shared.rowSub}>{tr('Nothing saved yet. Tap Add money when you put some aside.')}</Text> : null}
         {history.map((m, i) => (
           <View key={m.id} style={[styles.histRow, i > 0 && styles.rowLine]}>
             <IconBubble round name={m.amountPaise > 0 ? 'arrow-up' : 'arrow-down'} color={m.amountPaise > 0 ? colors.income : colors.expense} size={30} />
             <View style={styles.flex}>
-              <Text style={shared.rowName}>{m.amountPaise > 0 ? 'Saved' : 'Taken out'} {dayLabel(m.date, today)}</Text>
-              <Text style={shared.rowSub}>{m.accountName ? `${m.amountPaise > 0 ? 'From' : 'Into'} ${m.accountName}` : 'No entry'}</Text>
+              <Text style={shared.rowName}>{m.amountPaise > 0 ? tr('Saved') : tr('Taken out')} {dayLabel(m.date, today)}</Text>
+              <Text style={shared.rowSub}>{m.accountName ? `${m.amountPaise > 0 ? 'From' : 'Into'} ${m.accountName}` : tr('No entry')}</Text>
             </View>
             <Text style={[shared.rowAmt, { color: m.amountPaise > 0 ? colors.income : colors.expense }]}>{m.amountPaise > 0 ? '+' : '−'}{rupees(Math.abs(m.amountPaise))}</Text>
-            <Pressable onPress={() => props.onDeleteMove(m)} hitSlop={8} accessibilityLabel="Delete this">
+            <Pressable onPress={() => props.onDeleteMove(m)} hitSlop={8} accessibilityLabel={tr('Delete this')}>
               <Ionicons name="trash-outline" size={18} color={colors.muted} />
             </Pressable>
           </View>
@@ -351,8 +351,8 @@ function GoalDetail(props: {
           <View style={[styles.histRow, history.length > 0 && styles.rowLine]}>
             <IconBubble round name="flag" color={colors.muted} size={30} />
             <View style={styles.flex}>
-              <Text style={shared.rowName}>Starting amount</Text>
-              <Text style={shared.rowSub}>Saved before the history was kept</Text>
+              <Text style={shared.rowName}>{tr('Starting amount')}</Text>
+              <Text style={shared.rowSub}>{tr('Saved before the history was kept')}</Text>
             </View>
             <Text style={shared.rowAmt}>{rupees(g.startPaise)}</Text>
           </View>
@@ -362,15 +362,15 @@ function GoalDetail(props: {
       <View style={styles.linkRow}>
         <Pressable style={styles.chipBtn} onPress={props.onEdit} accessibilityRole="button">
           <Ionicons name="create-outline" size={16} color={colors.accent} />
-          <Text style={styles.link}>Edit</Text>
+          <Text style={styles.link}>{tr('Edit')}</Text>
         </Pressable>
         <Pressable style={styles.chipBtn} onPress={props.onClose} accessibilityRole="button">
           <Ionicons name={g.closedAt ? 'refresh' : 'archive-outline'} size={16} color={colors.accent} />
-          <Text style={styles.link}>{g.closedAt ? 'Open again' : 'Close goal'}</Text>
+          <Text style={styles.link}>{g.closedAt ? tr('Open again') : tr('Close goal')}</Text>
         </Pressable>
         <Pressable style={[styles.chipBtn, styles.chipDanger]} onPress={props.onDelete} accessibilityRole="button">
           <Ionicons name="trash-outline" size={16} color={colors.expense} />
-          <Text style={styles.danger}>Delete</Text>
+          <Text style={styles.danger}>{tr('Delete')}</Text>
         </Pressable>
       </View>
     </ScrollView>
@@ -399,41 +399,41 @@ function MoveSheet(props: { goal: Goal; dir: 1 | -1; today: string; onClose: () 
   const paise = parseToPaise(amount) ?? 0;
   const set = (v: number) => setAmount(String(v / 100));
   const submit = () => {
-    if (paise <= 0) return Alert.alert('Check the amount', 'Enter a number such as 2000.');
+    if (paise <= 0) return Alert.alert(tr('Check the amount'), tr('Enter a number such as 2000.'));
     props.onSave(g, props.dir * paise, date, acc);
   };
   const chips: { label: string; paise: number }[] = saving
     ? [
-        ...(p.thisMonthLeftPaise ? [{ label: `This month's ${rupees(p.thisMonthLeftPaise)}`, paise: p.thisMonthLeftPaise }] : []),
-        ...(p.monthlyPaise && p.monthlyPaise !== p.thisMonthLeftPaise && p.status !== 'overdue' ? [{ label: `Monthly ${rupees(p.monthlyPaise)}`, paise: p.monthlyPaise }] : []),
-        ...(p.remainingPaise && p.remainingPaise !== p.thisMonthLeftPaise ? [{ label: `All ${rupees(p.remainingPaise)} left`, paise: p.remainingPaise }] : []),
+        ...(p.thisMonthLeftPaise ? [{ label: tr('This month\'s {thisMonthLeftPaise}', { thisMonthLeftPaise: rupees(p.thisMonthLeftPaise) }), paise: p.thisMonthLeftPaise }] : []),
+        ...(p.monthlyPaise && p.monthlyPaise !== p.thisMonthLeftPaise && p.status !== 'overdue' ? [{ label: tr('Monthly {monthlyPaise}', { monthlyPaise: rupees(p.monthlyPaise) }), paise: p.monthlyPaise }] : []),
+        ...(p.remainingPaise && p.remainingPaise !== p.thisMonthLeftPaise ? [{ label: tr('All {remainingPaise} left', { remainingPaise: rupees(p.remainingPaise) }), paise: p.remainingPaise }] : []),
       ]
-    : [{ label: `All ${rupees(g.savedPaise)}`, paise: g.savedPaise }];
+    : [{ label: tr('All {savedPaise}', { savedPaise: rupees(g.savedPaise) }), paise: g.savedPaise }];
   return (
     <Modal visible transparent animationType="slide" onRequestClose={props.onClose}>
-      <Pressable style={styles.backdrop} onPress={props.onClose} accessibilityLabel="Close" />
+      <Pressable style={styles.backdrop} onPress={props.onClose} accessibilityLabel={tr('Close')} />
       <View style={styles.sheet}>
         <View style={styles.grabber} />
-        <Text style={styles.sheetTitle}>{saving ? `Save to ${g.name}` : `Take out of ${g.name}`}</Text>
-        <Text style={shared.rowSub}>{rupees(g.savedPaise)} saved{g.targetPaise ? ` of ${rupees(g.targetPaise)}` : ''}</Text>
+        <Text style={styles.sheetTitle}>{saving ? tr('Save to {name}', { name: g.name }) : tr('Take out of {name}', { name: g.name })}</Text>
+        <Text style={shared.rowSub}>{tr('{savedPaise} saved{v}', { savedPaise: rupees(g.savedPaise), v: g.targetPaise ? tr(' of {targetPaise}', { targetPaise: rupees(g.targetPaise) }) : '' })}</Text>
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.sheetBody}>
-          <Text style={styles.label}>Amount (₹)</Text>
+          <Text style={styles.label}>{tr('Amount (₹)')}</Text>
           <AmountInput value={amount} onChangeText={setAmount} />
           {chips.length ? (
             <View style={styles.chips}>
               {chips.map((c) => <Chip key={c.label} label={c.label} selected={paise === c.paise} onPress={() => set(c.paise)} />)}
             </View>
           ) : null}
-          <Text style={styles.label}>Date</Text>
+          <Text style={styles.label}>{tr('Date')}</Text>
           <DateField value={date} onChange={setDate} chips />
-          <Text style={styles.label}>{saving ? 'From account' : 'Into account'}</Text>
+          <Text style={styles.label}>{saving ? tr('From account') : tr('Into account')}</Text>
           <View style={styles.chips}>
             {accounts.map((a) => <Chip key={a.id} label={a.name} selected={acc === a.id} onPress={() => setAcc(a.id)} />)}
           </View>
-          {!saving && paise > g.savedPaise ? <Text style={styles.warn}>Only {rupees(g.savedPaise)} is saved in this goal.</Text> : null}
-          {saving && g.targetPaise && paise >= p.remainingPaise && p.remainingPaise > 0 ? <Text style={styles.good}>This reaches your target.</Text> : null}
-          <Button title={paise ? `${saving ? 'Save' : 'Take out'} ${rupees(paise)}` : saving ? 'Save' : 'Take out'} onPress={submit} />
-          <Text style={styles.sheetHint}>{saving ? 'Recorded as a Savings expense in Entries.' : 'Recorded as income in Entries.'}</Text>
+          {!saving && paise > g.savedPaise ? <Text style={styles.warn}>{tr('Only {savedPaise} is saved in this goal.', { savedPaise: rupees(g.savedPaise) })}</Text> : null}
+          {saving && g.targetPaise && paise >= p.remainingPaise && p.remainingPaise > 0 ? <Text style={styles.good}>{tr('This reaches your target.')}</Text> : null}
+          <Button title={paise ? `${saving ? 'Save' : 'Take out'} ${rupees(paise)}` : saving ? tr('Save') : tr('Take out')} onPress={submit} />
+          <Text style={styles.sheetHint}>{saving ? tr('Recorded as a Savings expense in Entries.') : tr('Recorded as income in Entries.')}</Text>
         </ScrollView>
       </View>
     </Modal>
@@ -455,39 +455,39 @@ function GoalForm({ goal, today, onCancel, onSaved }: { goal: Goal | null; today
   const preview = useMemo(() => {
     if (!targetPaise || !hasMonth) return null;
     const p = goalPlan({ targetPaise, savedPaise: goal?.savedPaise ?? 0, targetMonth: by, monthPaise: goal?.monthPaise ?? 0, recentPaise: 0 }, today);
-    if (p.status === 'reached') return 'Already reached with what is saved.';
-    if (p.status === 'overdue') return 'That month has passed. Pick a later one.';
-    return `Save about ${rupees(p.monthlyPaise ?? 0)} a month for ${p.monthsLeft} ${p.monthsLeft === 1 ? 'month' : 'months'}.`;
+    if (p.status === 'reached') return tr('Already reached with what is saved.');
+    if (p.status === 'overdue') return tr('That month has passed. Pick a later one.');
+    return p.monthsLeft === 1 ? tr('Save about {amount} a month for 1 month.', { amount: rupees(p.monthlyPaise ?? 0) }) : tr('Save about {amount} a month for {n} months.', { amount: rupees(p.monthlyPaise ?? 0), n: p.monthsLeft });
   }, [targetPaise, hasMonth, by, goal, today]);
 
   const save = () => {
-    if (targetPaise === null) return Alert.alert('Check the target', 'Enter a number, or leave it empty.');
-    if (hasMonth && targetPaise && by < month) return Alert.alert('Check the month', 'Pick this month or a later one.');
+    if (targetPaise === null) return Alert.alert(tr('Check the target'), tr('Enter a number, or leave it empty.'));
+    if (hasMonth && targetPaise && by < month) return Alert.alert(tr('Check the month'), tr('Pick this month or a later one.'));
     const opts = { targetMonth: hasMonth && targetPaise ? by : null, icon: look.icon, color: look.color };
     if (goal) {
       const err = updateGoal(goal.id, name, targetPaise, opts);
-      if (err) return Alert.alert('Cannot save', err);
+      if (err) return Alert.alert(tr('Cannot save'), err);
       return onSaved(goal.id);
     }
     const err = addGoal(name, targetPaise, opts);
-    if (err) return Alert.alert('Cannot save', err);
+    if (err) return Alert.alert(tr('Cannot save'), err);
     const id = goalIdByName(name);
     if (id !== null) onSaved(id);
   };
 
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.formContent} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
-      <BackHeader title={goal ? 'Edit goal' : 'New goal'} onBack={onCancel} />
+      <BackHeader title={goal ? tr('Edit goal') : tr('New goal')} onBack={onCancel} />
 
       <View style={styles.previewRow}>
         <IconBubble name={look.icon as IconName} color={look.color} size={52} />
         <View style={styles.flex}>
-          <Text style={styles.label}>What are you saving for?</Text>
-          <TextInput style={styles.input} value={name} onChangeText={setName} placeholder="e.g. New bike, Emergency fund" placeholderTextColor={colors.muted} autoCapitalize="sentences" />
+          <Text style={styles.label}>{tr('What are you saving for?')}</Text>
+          <TextInput style={styles.input} value={name} onChangeText={setName} placeholder={tr('e.g. New bike, Emergency fund')} placeholderTextColor={colors.muted} autoCapitalize="sentences" />
         </View>
       </View>
 
-      <Text style={styles.label}>Icon</Text>
+      <Text style={styles.label}>{tr('Icon')}</Text>
       <View style={styles.looks}>
         {GOAL_LOOKS.map((l) => {
           const on = look.icon === l.icon;
@@ -501,16 +501,16 @@ function GoalForm({ goal, today, onCancel, onSaved }: { goal: Goal | null; today
         })}
       </View>
 
-      <Text style={styles.label}>Target amount (₹)</Text>
-      <AmountInput value={target} onChangeText={setTarget} placeholder="Leave empty for a fund with no limit" />
+      <Text style={styles.label}>{tr('Target amount (₹)')}</Text>
+      <AmountInput value={target} onChangeText={setTarget} placeholder={tr('Leave empty for a fund with no limit')} />
 
       {targetPaise ? (
         <>
-          <Text style={styles.label}>Reach it by</Text>
+          <Text style={styles.label}>{tr('Reach it by')}</Text>
           <View style={styles.chips}>
-            <Chip label="No month" selected={!hasMonth} onPress={() => setHasMonth(false)} />
+            <Chip label={tr('No month')} selected={!hasMonth} onPress={() => setHasMonth(false)} />
             {[3, 6, 12, 24].map((n) => (
-              <Chip key={n} label={n < 12 ? `${n} months` : n === 12 ? '1 year' : '2 years'} selected={hasMonth && by === addMonths(month, n - 1)} onPress={() => { setBy(addMonths(month, n - 1)); setHasMonth(true); }} />
+              <Chip key={n} label={n < 12 ? tr('{n} months', { n: n }) : n === 12 ? tr('1 year') : tr('2 years')} selected={hasMonth && by === addMonths(month, n - 1)} onPress={() => { setBy(addMonths(month, n - 1)); setHasMonth(true); }} />
             ))}
           </View>
           {hasMonth ? <DateField value={by} onChange={(v) => { setBy(v); setHasMonth(true); }} monthOnly /> : null}
@@ -523,7 +523,7 @@ function GoalForm({ goal, today, onCancel, onSaved }: { goal: Goal | null; today
         </>
       ) : null}
 
-      <Button title="Save" onPress={save} />
+      <Button title={tr('Save')} onPress={save} />
     </ScrollView>
   );
 }

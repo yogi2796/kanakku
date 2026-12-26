@@ -26,22 +26,23 @@ import { shareReportCsv, shareReportPdf } from '../reportShare';
 import { colorFor, colors, radius, tint } from '../theme';
 import SummaryScreen from './SummaryScreen';
 import { previousMonth } from '../summary';
+import { tr } from '../i18n';
 
 type IconName = React.ComponentProps<typeof Ionicons>['name'];
 
 const PERIODS: { k: PeriodKind; label: string }[] = [
-  { k: 'this', label: 'This month' },
-  { k: 'last', label: 'Last month' },
-  { k: 'last3', label: 'Last 3 months' },
-  { k: 'year', label: 'This year' },
-  { k: 'custom', label: 'From – To' },
+  { k: 'this', label: tr('This month') },
+  { k: 'last', label: tr('Last month') },
+  { k: 'last3', label: tr('Last 3 months') },
+  { k: 'year', label: tr('This year') },
+  { k: 'custom', label: tr('From – To') },
 ];
 
 const VIEWS: { k: ReportView; label: string; icon: IconName }[] = [
-  { k: 'overview', label: 'Overview', icon: 'grid-outline' },
-  { k: 'category', label: 'Category', icon: 'pricetags-outline' },
-  { k: 'debts', label: 'Debts', icon: 'trending-down-outline' },
-  { k: 'savings', label: 'Savings', icon: 'leaf-outline' },
+  { k: 'overview', label: tr('Overview'), icon: 'grid-outline' },
+  { k: 'category', label: tr('Category'), icon: 'pricetags-outline' },
+  { k: 'debts', label: tr('Debts'), icon: 'trending-down-outline' },
+  { k: 'savings', label: tr('Savings'), icon: 'leaf-outline' },
 ];
 
 const SAVINGS_AMBER = '#f59e0b';
@@ -73,18 +74,18 @@ export default function ReportsScreen({ onBack }: { onBack?: () => void }) {
       try {
         const doc = buildReport(view, period, categoryId, today);
         const ok = kind === 'pdf' ? await shareReportPdf(view, doc, colors.accentFill) : await shareReportCsv(view, doc);
-        if (!ok) Alert.alert('Cannot share', 'Sharing is not available on this device.');
+        if (!ok) Alert.alert(tr('Cannot share'), tr('Sharing is not available on this device.'));
       } catch {
-        Alert.alert('Download failed', 'The report file could not be made. Please try again.');
+        Alert.alert(tr('Download failed'), tr('The report file could not be made. Please try again.'));
       } finally {
         setBusy(false);
       }
     };
     const viewName = VIEWS.find((v) => v.k === view)?.label ?? 'Report';
-    Alert.alert('Download report', `${viewName} · ${period.label}`, [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Excel (CSV)', onPress: () => void run('csv') },
-      { text: 'PDF', onPress: () => void run('pdf') },
+    Alert.alert(tr('Download report'), `${viewName} · ${period.label}`, [
+      { text: tr('Cancel'), style: 'cancel' },
+      { text: tr('Excel (CSV)'), onPress: () => void run('csv') },
+      { text: tr('PDF'), onPress: () => void run('pdf') },
     ]);
   };
 
@@ -103,7 +104,7 @@ export default function ReportsScreen({ onBack }: { onBack?: () => void }) {
     <>
       <Pressable style={styles.summaryBtn} onPress={() => setSummary(true)} accessibilityRole="button">
         <Ionicons name="sparkles-outline" size={18} color={colors.accent} />
-        <Text style={styles.summaryBtnText}>Summary cards: month and year</Text>
+        <Text style={styles.summaryBtnText}>{tr('Summary cards: month and year')}</Text>
         <Ionicons name="chevron-forward" size={16} color={colors.muted} />
       </Pressable>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
@@ -127,11 +128,11 @@ export default function ReportsScreen({ onBack }: { onBack?: () => void }) {
       {periodKind === 'custom' ? (
         <View style={styles.rangeRow}>
           <View style={styles.flex}>
-            <Text style={styles.rangeLabel}>From</Text>
+            <Text style={styles.rangeLabel}>{tr('From')}</Text>
             <DateField value={custom.from} onChange={(from) => setCustom((c) => ({ ...c, from }))} />
           </View>
           <View style={styles.flex}>
-            <Text style={styles.rangeLabel}>To</Text>
+            <Text style={styles.rangeLabel}>{tr('To')}</Text>
             <DateField value={custom.to} onChange={(to) => setCustom((c) => ({ ...c, to }))} />
           </View>
         </View>
@@ -140,11 +141,11 @@ export default function ReportsScreen({ onBack }: { onBack?: () => void }) {
       <View style={styles.periodLine}>
         <Ionicons name="calendar" size={16} color={colors.accent} />
         <Text style={styles.periodText}>{period.label}</Text>
-        {period.months > 1 ? <Text style={styles.periodSub}>{period.months} months</Text> : null}
+        {period.months > 1 ? <Text style={styles.periodSub}>{tr('{months} months', { months: period.months })}</Text> : null}
         <View style={styles.flex} />
-        <Pressable style={styles.download} onPress={download} disabled={busy} accessibilityRole="button" accessibilityLabel="Download this report as PDF or Excel">
+        <Pressable style={styles.download} onPress={download} disabled={busy} accessibilityRole="button" accessibilityLabel={tr('Download this report as PDF or Excel')}>
           {busy ? <ActivityIndicator size="small" color="#ffffff" /> : <Ionicons name="download-outline" size={17} color="#ffffff" />}
-          <Text style={styles.downloadText}>{busy ? 'Making…' : 'Download'}</Text>
+          <Text style={styles.downloadText}>{busy ? tr('Making…') : tr('Download')}</Text>
         </Pressable>
       </View>
 
@@ -179,7 +180,7 @@ export default function ReportsScreen({ onBack }: { onBack?: () => void }) {
   );
 
   // Opened as a tab, the header already shows the title; opened from elsewhere it gets a back arrow.
-  if (onBack) return <Shell title="Reports" onBack={onBack}>{body}</Shell>;
+  if (onBack) return <Shell title={tr('Reports')} onBack={onBack}>{body}</Shell>;
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
       {body}
@@ -208,38 +209,38 @@ function Overview(props: { from: string; to: string; chart: { fromMonth: string;
   return (
     <>
       <View style={styles.tiles}>
-        <Tile icon="arrow-down" color={colors.income} label="Income" value={rupees(sum.incomePaise)} />
-        <Tile icon="arrow-up" color={colors.expense} label="Spent" value={rupees(sum.expensePaise)} />
-        <Tile icon="wallet-outline" color={left >= 0 ? colors.accent : colors.expense} label="Left" value={rupees(left)} />
+        <Tile icon="arrow-down" color={colors.income} label={tr('Income')} value={rupees(sum.incomePaise)} />
+        <Tile icon="arrow-up" color={colors.expense} label={tr('Spent')} value={rupees(sum.expensePaise)} />
+        <Tile icon="wallet-outline" color={left >= 0 ? colors.accent : colors.expense} label={tr('Left')} value={rupees(left)} />
       </View>
 
       <Panel>
-        <SectionHeader icon="leaf-outline" color={colors.income} title="Savings rate" right={rate !== null ? `${rate}%` : undefined} />
+        <SectionHeader icon="leaf-outline" color={colors.income} title={tr('Savings rate')} right={rate !== null ? `${rate}%` : undefined} />
         {rate !== null ? (
           <>
             <ProgressBar pct={Math.max(0, rate)} height={10} color={rateColor(rate)} />
             <Text style={styles.meta}>{rateText(rate)}</Text>
           </>
         ) : (
-          <Text style={styles.meta}>Add your income for this period to see how much you saved.</Text>
+          <Text style={styles.meta}>{tr('Add your income for this period to see how much you saved.')}</Text>
         )}
       </Panel>
 
       <Panel>
-        <SectionHeader icon="pie-chart-outline" color={colors.accent} title="Where the money went" right={cats.length ? rupees(sum.expensePaise) : undefined} />
+        <SectionHeader icon="pie-chart-outline" color={colors.accent} title={tr('Where the money went')} right={cats.length ? rupees(sum.expensePaise) : undefined} />
         {cats.length === 0 ? (
-          <EmptyState icon="wallet-outline" title="No expenses in this period" />
+          <EmptyState icon="wallet-outline" title={tr('No expenses in this period')} />
         ) : (
           <>
             <CategoryBreakdown items={cats} onPress={(i) => props.onCategory(cats[i].categoryId)} />
-            <Text style={styles.meta}>Tap a category for its own report.</Text>
+            <Text style={styles.meta}>{tr('Tap a category for its own report.')}</Text>
           </>
         )}
       </Panel>
 
       {income.length > 0 ? (
         <Panel>
-          <SectionHeader icon="cash-outline" color={colors.income} title="Where the money came from" right={rupees(sum.incomePaise)} />
+          <SectionHeader icon="cash-outline" color={colors.income} title={tr('Where the money came from')} right={rupees(sum.incomePaise)} />
           {income.map((c) => (
             <Pressable key={c.categoryId} style={shared.listRow} onPress={() => props.onCategory(c.categoryId)}>
               <LetterBubble name={c.name} size={34} />
@@ -255,7 +256,7 @@ function Overview(props: { from: string; to: string; chart: { fromMonth: string;
 
       {tags.length > 0 ? (
         <Panel>
-          <SectionHeader icon="pricetag-outline" color="#8b5cf6" title="By tag (for whom)" />
+          <SectionHeader icon="pricetag-outline" color="#8b5cf6" title={tr('By tag (for whom)')} />
           {tags.map((t) => (
             <View key={t.name} style={shared.listRow}>
               <IconBubble name="pricetag" color="#8b5cf6" size={30} round />
@@ -267,8 +268,8 @@ function Overview(props: { from: string; to: string; chart: { fromMonth: string;
       ) : null}
 
       <Panel>
-        <SectionHeader icon="bar-chart-outline" color={colors.accent} title={`Month by month (${trend.length})`} />
-        <Legend items={[{ color: colors.income, label: 'Income' }, { color: colors.expense, label: 'Spent' }]} />
+        <SectionHeader icon="bar-chart-outline" color={colors.accent} title={tr('Month by month ({length})', { length: trend.length })} />
+        <Legend items={[{ color: colors.income, label: tr('Income') }, { color: colors.expense, label: tr('Spent') }]} />
         <TrendChart
           months={trend.map((t) => t.month)}
           bars={trend.map((t) => [{ v: t.incomePaise, color: colors.income }, { v: t.expensePaise, color: colors.expense }])}
@@ -320,7 +321,7 @@ function CategoryReport(props: {
     };
   }, [id, from, to, chart.fromMonth, chart.toMonth, version]);
 
-  if (!cat || !data) return <Panel><EmptyState icon="pricetags-outline" title="No categories yet" /></Panel>;
+  if (!cat || !data) return <Panel><EmptyState icon="pricetags-outline" title={tr('No categories yet')} /></Panel>;
 
   const isIncome = cat.kind === 'income';
   const total = data.entries.reduce((s, t) => s + t.amountPaise, 0);
@@ -347,26 +348,26 @@ function CategoryReport(props: {
 
       <View style={[shared.hero, { backgroundColor: color, shadowColor: color }]}>
         <View style={shared.spread}>
-          <Text style={shared.heroLabel}>{isIncome ? 'Received' : 'Spent'} on {cat.name}</Text>
-          <Text style={shared.heroLabel}>{isIncome ? 'Income' : 'Expense'}</Text>
+          <Text style={shared.heroLabel}>{tr('{v} on {name}', { v: isIncome ? tr('Received') : tr('Spent'), name: cat.name })}</Text>
+          <Text style={shared.heroLabel}>{isIncome ? tr('Income') : tr('Expense')}</Text>
         </View>
         <Text style={shared.heroAmount} numberOfLines={1} adjustsFontSizeToFit>{rupees(total)}</Text>
         <View style={shared.statRow}>
-          <HeroStat label="Entries" value={String(data.entries.length)} />
-          <HeroStat label="A month" value={rupees(Math.round(total / Math.max(1, props.months)))} />
-          {share !== null ? <HeroStat label="Of spending" value={`${share}%`} /> : null}
+          <HeroStat label={tr('Entries')} value={String(data.entries.length)} />
+          <HeroStat label={tr('A month')} value={rupees(Math.round(total / Math.max(1, props.months)))} />
+          {share !== null ? <HeroStat label={tr('Of spending')} value={`${share}%`} /> : null}
         </View>
       </View>
 
       {hasSubs && data.subs.length > 0 ? (
         <Panel>
-          <SectionHeader icon="git-branch-outline" color={seriesColor} title="By sub-category" right={rupees(total)} />
+          <SectionHeader icon="git-branch-outline" color={seriesColor} title={tr('By sub-category')} right={rupees(total)} />
           <CategoryBreakdown items={data.subs.map((r) => ({ name: r.general ? `${cat.name} (general)` : r.name, paise: r.paise }))} />
         </Panel>
       ) : null}
 
       <Panel>
-        <SectionHeader icon="bar-chart-outline" color={seriesColor} title={`Month by month (${data.trend.length})`} />
+        <SectionHeader icon="bar-chart-outline" color={seriesColor} title={tr('Month by month ({length})', { length: data.trend.length })} />
         <TrendChart
           months={data.trend.map((t) => t.month)}
           bars={data.trend.map((t) => [{ v: isIncome ? t.incomePaise : t.expensePaise, color: seriesColor }])}
@@ -375,8 +376,8 @@ function CategoryReport(props: {
       </Panel>
 
       <Panel>
-        <SectionHeader icon="list-outline" color={colors.accent} title="Entries" right={data.entries.length ? String(data.entries.length) : undefined} />
-        {data.entries.length === 0 ? <Text style={styles.meta}>Nothing in {cat.name} in this period.</Text> : null}
+        <SectionHeader icon="list-outline" color={colors.accent} title={tr('Entries')} right={data.entries.length ? String(data.entries.length) : undefined} />
+        {data.entries.length === 0 ? <Text style={styles.meta}>{tr('Nothing in {name} in this period.', { name: cat.name })}</Text> : null}
         {data.entries.slice(0, ENTRY_LIMIT).map((t) => (
           <View key={t.id} style={styles.entryRow}>
             <View style={styles.flex}>
@@ -389,7 +390,7 @@ function CategoryReport(props: {
           </View>
         ))}
         {data.entries.length > ENTRY_LIMIT ? (
-          <Text style={styles.meta}>And {data.entries.length - ENTRY_LIMIT} more. The Entries tab lists them all.</Text>
+          <Text style={styles.meta}>{tr('And {v} more. The Entries tab lists them all.', { v: data.entries.length - ENTRY_LIMIT })}</Text>
         ) : null}
       </Panel>
     </>
@@ -408,17 +409,17 @@ function DebtsReport({ from, to, version }: { from: string; to: string; version:
   return (
     <>
       <View style={shared.hero}>
-        <Text style={shared.heroLabel}>Paid on debts in this period</Text>
+        <Text style={shared.heroLabel}>{tr('Paid on debts in this period')}</Text>
         <Text style={shared.heroAmount} numberOfLines={1} adjustsFontSizeToFit>{rupees(r.paidPaise)}</Text>
         <View style={shared.statRow}>
-          <HeroStat label="Still to pay (all)" value={rupees(r.stillToPayPaise)} />
-          <HeroStat label="Planned this period" value={rupees(r.plannedPaise)} />
+          <HeroStat label={tr('Still to pay (all)')} value={rupees(r.stillToPayPaise)} />
+          <HeroStat label={tr('Planned this period')} value={rupees(r.plannedPaise)} />
         </View>
       </View>
 
       <Panel>
-        <SectionHeader icon="people-outline" color={colors.expense} title="Paid by debt" />
-        {r.byDebt.length === 0 && r.otherPaise === 0 ? <Text style={styles.meta}>No debt payments in this period.</Text> : null}
+        <SectionHeader icon="people-outline" color={colors.expense} title={tr('Paid by debt')} />
+        {r.byDebt.length === 0 && r.otherPaise === 0 ? <Text style={styles.meta}>{tr('No debt payments in this period.')}</Text> : null}
         {r.byDebt.map((d) => (
           <View key={d.name} style={shared.listRow}>
             <LetterBubble name={d.name} size={34} />
@@ -433,8 +434,8 @@ function DebtsReport({ from, to, version }: { from: string; to: string; version:
           <View style={shared.listRow}>
             <IconBubble name="create-outline" color={colors.muted} size={34} />
             <View style={styles.flex}>
-              <Text style={shared.rowName}>Other EMI / Debt entries</Text>
-              <Text style={shared.rowSub}>Typed in Entries, not linked to a debt</Text>
+              <Text style={shared.rowName}>{tr('Other EMI / Debt entries')}</Text>
+              <Text style={shared.rowSub}>{tr('Typed in Entries, not linked to a debt')}</Text>
             </View>
             <Text style={shared.rowAmt}>{rupees(r.otherPaise)}</Text>
           </View>
@@ -442,14 +443,14 @@ function DebtsReport({ from, to, version }: { from: string; to: string; version:
       </Panel>
 
       <Panel>
-        <SectionHeader icon="calendar-outline" color={colors.accent} title="Plan for this period" right={planPct !== null ? `${planPct}% paid` : undefined} />
+        <SectionHeader icon="calendar-outline" color={colors.accent} title={tr('Plan for this period')} right={planPct !== null ? tr('{planPct}% paid', { planPct: planPct }) : undefined} />
         {planPct === null ? (
-          <Text style={styles.meta}>No debt payments were planned for these months.</Text>
+          <Text style={styles.meta}>{tr('No debt payments were planned for these months.')}</Text>
         ) : (
           <>
             <ProgressBar pct={planPct} height={10} color={planPct >= 100 ? colors.income : colors.accent} />
-            <Text style={styles.meta}>Paid {rupees(r.plannedPaidPaise)} of {rupees(r.plannedPaise)} planned.</Text>
-            {r.unpaid.length > 0 ? <Text style={styles.subHead}>Not paid yet</Text> : null}
+            <Text style={styles.meta}>{tr('Paid {plannedPaidPaise} of {plannedPaise} planned.', { plannedPaidPaise: rupees(r.plannedPaidPaise), plannedPaise: rupees(r.plannedPaise) })}</Text>
+            {r.unpaid.length > 0 ? <Text style={styles.subHead}>{tr('Not paid yet')}</Text> : null}
             {r.unpaid.map((u) => (
               <View key={`${u.name}-${u.month}`} style={shared.listRow}>
                 <Ionicons name="ellipse-outline" size={22} color={colors.expense} />
@@ -485,42 +486,42 @@ function SavingsReportView({ from, to, chart, version }: { from: string; to: str
     <>
       <View style={shared.hero}>
         <View style={shared.spread}>
-          <Text style={shared.heroLabel}>Kept (earned minus spent)</Text>
-          {rate !== null ? <Text style={shared.heroLabel}>{rate}% of income</Text> : null}
+          <Text style={shared.heroLabel}>{tr('Kept (earned minus spent)')}</Text>
+          {rate !== null ? <Text style={shared.heroLabel}>{tr('{rate}% of income', { rate: rate })}</Text> : null}
         </View>
         <Text style={shared.heroAmount} numberOfLines={1} adjustsFontSizeToFit>{rupees(s.keptPaise)}</Text>
         {rate !== null ? <ProgressBar pct={Math.max(0, rate)} height={6} color="#ffffff" trackColor={shared.heroTrack.backgroundColor} /> : null}
         <View style={shared.statRow}>
-          <HeroStat label="Earned" value={rupees(s.earnedPaise)} />
-          <HeroStat label="Spent" value={rupees(s.spentPaise)} />
+          <HeroStat label={tr('Earned')} value={rupees(s.earnedPaise)} />
+          <HeroStat label={tr('Spent')} value={rupees(s.spentPaise)} />
         </View>
       </View>
-      <Text style={styles.note}>Money moved into or out of savings goals, and Savings entries, are not counted as earning or spending here.</Text>
+      <Text style={styles.note}>{tr('Money moved into or out of savings goals, and Savings entries, are not counted as earning or spending here.')}</Text>
 
       <Panel>
-        <SectionHeader icon="arrow-down-circle-outline" color={colors.income} title="Put into savings" right={rupees(s.putAsidePaise)} />
+        <SectionHeader icon="arrow-down-circle-outline" color={colors.income} title={tr('Put into savings')} right={rupees(s.putAsidePaise)} />
         <View style={shared.listRow}>
           <IconBubble name="add" color={colors.income} size={30} round />
-          <Text style={[shared.rowName, styles.flex]}>Moved into goals</Text>
+          <Text style={[shared.rowName, styles.flex]}>{tr('Moved into goals')}</Text>
           <Text style={[shared.rowAmt, { color: colors.income }]}>+{rupees(s.goalInPaise)}</Text>
         </View>
         <View style={shared.listRow}>
           <IconBubble name="remove" color={colors.expense} size={30} round />
-          <Text style={[shared.rowName, styles.flex]}>Taken out of goals</Text>
+          <Text style={[shared.rowName, styles.flex]}>{tr('Taken out of goals')}</Text>
           <Text style={[shared.rowAmt, { color: colors.expense }]}>-{rupees(s.goalOutPaise)}</Text>
         </View>
         {s.putAsidePaise - (s.goalInPaise - s.goalOutPaise) > 0 ? (
           <View style={shared.listRow}>
             <IconBubble name="create-outline" color={colors.muted} size={30} round />
-            <Text style={[shared.rowName, styles.flex]}>Other Savings entries</Text>
+            <Text style={[shared.rowName, styles.flex]}>{tr('Other Savings entries')}</Text>
             <Text style={shared.rowAmt}>+{rupees(s.putAsidePaise - (s.goalInPaise - s.goalOutPaise))}</Text>
           </View>
         ) : null}
       </Panel>
 
       <Panel>
-        <SectionHeader icon="flag-outline" color={SAVINGS_AMBER} title="Savings goals" />
-        {s.byGoal.length === 0 ? <Text style={styles.meta}>No savings goals yet. Add one in Settings, Savings goals.</Text> : null}
+        <SectionHeader icon="flag-outline" color={SAVINGS_AMBER} title={tr('Savings goals')} />
+        {s.byGoal.length === 0 ? <Text style={styles.meta}>{tr('No savings goals yet. Add one in Settings, Savings goals.')}</Text> : null}
         {s.byGoal.map((g) => {
           const pct = g.targetPaise > 0 ? Math.round((g.savedPaise / g.targetPaise) * 100) : null;
           const moved = g.inPaise - g.outPaise;
@@ -534,7 +535,7 @@ function SavingsReportView({ from, to, chart, version }: { from: string; to: str
               </View>
               <ProgressBar pct={pct ?? 0} height={6} color={pct !== null && pct >= 100 ? colors.income : SAVINGS_AMBER} />
               <Text style={shared.rowSub}>
-                {rupees(g.savedPaise)} saved{g.targetPaise > 0 ? ` of ${rupees(g.targetPaise)} (${pct}%)` : ''} · this period {moved >= 0 ? 'added' : 'took out'} {rupees(Math.abs(moved))}
+                {tr('{savedPaise} saved{v} · this period {v2} {rupees}', { savedPaise: rupees(g.savedPaise), v: g.targetPaise > 0 ? tr(' of {targetPaise} ({pct}%)', { targetPaise: rupees(g.targetPaise), pct: pct }) : '', v2: moved >= 0 ? tr('added') : tr('took out'), rupees: rupees(Math.abs(moved)) })}
               </Text>
             </View>
           );
@@ -542,8 +543,8 @@ function SavingsReportView({ from, to, chart, version }: { from: string; to: str
       </Panel>
 
       <Panel>
-        <SectionHeader icon="bar-chart-outline" color={colors.income} title={`Kept each month (${trend.length})`} />
-        <Legend items={[{ color: colors.income, label: 'Kept' }, { color: colors.expense, label: 'Spent more than earned' }]} />
+        <SectionHeader icon="bar-chart-outline" color={colors.income} title={tr('Kept each month ({length})', { length: trend.length })} />
+        <Legend items={[{ color: colors.income, label: tr('Kept') }, { color: colors.expense, label: tr('Spent more than earned') }]} />
         <TrendChart
           months={trend.map((t) => t.month)}
           bars={trend.map((t) => [{ v: Math.abs(t.kept), color: t.kept >= 0 ? colors.income : colors.expense }])}
@@ -561,9 +562,9 @@ function rateColor(rate: number): string {
 }
 
 function rateText(rate: number): string {
-  if (rate >= 20) return 'Great: you kept a fifth or more of your income.';
-  if (rate >= 0) return 'You kept some of your income. Aim for 20% or more.';
-  return 'You spent more than you earned in this period.';
+  if (rate >= 20) return tr('Great: you kept a fifth or more of your income.');
+  if (rate >= 0) return tr('You kept some of your income. Aim for 20% or more.');
+  return tr('You spent more than you earned in this period.');
 }
 
 function Tile({ icon, color, label, value }: { icon: IconName; color: string; label: string; value: string }) {
@@ -628,7 +629,7 @@ function TrendChart({ months, bars, detail }: { months: string[]; bars: { v: num
         <Text style={styles.detailTitle}>{monthLabel(months[sel])}</Text>
         <Text style={styles.detailVal}>{detail(sel)}</Text>
       </View>
-      <Text style={styles.meta}>Tap a month to see its amounts.</Text>
+      <Text style={styles.meta}>{tr('Tap a month to see its amounts.')}</Text>
     </>
   );
 }

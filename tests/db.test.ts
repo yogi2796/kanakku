@@ -1137,3 +1137,66 @@ describe('month facts for the summary', () => {
     expect([db.hasEntriesInYear('2026'), db.hasEntriesInYear('2024')]).toEqual([true, false]);
   });
 });
+
+describe('spending alert data', () => {
+  it('budget facts follow sub-categories to their main category, and expense amounts by date', async () => {
+    const db = await freshDb();
+    const food = catId(db, 'expense', 'Food');
+    db.addCategory('Snacks', 'expense', food);
+    const sub = db.getCategories('expense').find((c) => c.name === 'Snacks')!.id;
+    const bank = accId(db, 'Bank');
+    db.setBudget(food, rs(5000));
+    db.addTransaction({ kind: 'expense', amountPaise: rs(300), categoryId: sub, accountId: bank, date: '2027-03-05', note: '' });
+    db.addTransaction({ kind: 'expense', amountPaise: rs(200), categoryId: food, accountId: bank, date: '2027-03-06', note: '' });
+    db.addTransaction({ kind: 'expense', amountPaise: rs(900), categoryId: food, accountId: bank, date: '2027-01-02', note: '' });
+    expect(db.mainCategoryOf(sub)).toBe(food);
+    const facts = db.budgetFacts([sub], '2027-03');
+    expect(facts).toHaveLength(1);
+    expect(facts[0]).toMatchObject({ categoryId: food, name: 'Food', limitPaise: rs(5000), spentPaise: rs(500) });
+    expect(db.expenseAmountsIn(food, '2027-02-01', '2027-03-31').sort()).toEqual([rs(200), rs(300)]);
+    expect(db.categoryName(food)).toBe('Food');
+  });
+});
+
+describe('statement import', () => {
+  it('adds all entries at once and undo removes exactly those', async () => {
+    const db = await freshDb();
+    const food = catId(db, 'expense', 'Food');
+    const salary = catId(db, 'income', 'Salary');
+    const bank = accId(db, 'Bank');
+    db.addTransaction({ kind: 'expense', amountPaise: rs(99), categoryId: food, accountId: bank, date: '2027-02-01', note: 'kept' });
+    const before = JSON.parse(db.exportAll()).tables.transactions.length;
+    const ids = db.addImportedEntries([
+      { kind: 'expense', amountPaise: rs(450), categoryId: food, accountId: bank, date: '2027-02-03', note: 'Swiggy' },
+      { kind: 'income', amountPaise: rs(52000), categoryId: salary, accountId: bank, date: '2027-02-01', note: 'Acme' },
+    ]);
+    expect(ids).toHaveLength(2);
+    expect(db.hasSimilarEntry('expense', rs(450), '2027-02-03')).toBe(true);
+    expect(JSON.parse(db.exportAll()).tables.transactions.length).toBe(before + 2);
+    db.deleteImportedEntries(ids);
+    const left = JSON.parse(db.exportAll()).tables.transactions;
+    expect(left.length).toBe(before);
+    expect(left.some((t: { note: string }) => t.note === 'kept')).toBe(true);
+  });
+});
+
+describe('receipt photos', () => {
+  it('stores the photo address, marks the entry in lists, survives undo and is in the backup', async () => {
+    const db = await freshDb();
+    const food = catId(db, 'expense', 'Food');
+    const bank = accId(db, 'Bank');
+    const id = db.addTransaction({ kind: 'expense', amountPaise: rs(450), categoryId: food, accountId: bank, date: '2027-02-03', note: 'Swiggy' });
+    expect(db.getReceipt(id)).toBeNull();
+    db.setReceipt(id, 'file:///r/entry-1.jpg');
+    expect(db.listTransactions('2027-02').find((t) => t.id === id)?.hasReceipt).toBe(1);
+    expect(db.receiptsInUse()).toEqual(['file:///r/entry-1.jpg']);
+    const snap = db.takeSnapshot('transaction', id);
+    db.deleteTransaction(id);
+    expect(db.receiptsInUse()).toEqual([]);
+    db.restoreSnapshot(snap);
+    expect(db.getReceipt(id)).toBe('file:///r/entry-1.jpg');
+    expect(JSON.parse(db.exportAll()).tables.transactions.find((t: { id: number }) => t.id === id).receipt).toBe('file:///r/entry-1.jpg');
+    db.setReceipt(id, null);
+    expect(db.entriesWithReceipts().size).toBe(0);
+  });
+});

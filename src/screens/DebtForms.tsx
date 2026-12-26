@@ -22,6 +22,7 @@ import BackHeader from '../components/BackHeader';
 import DateField from '../components/DateField';
 import { currentMonth, parseToPaise, rupees } from '../format';
 import { colors, radius, tint } from '../theme';
+import { tr } from '../i18n';
 
 const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
 
@@ -47,39 +48,37 @@ function EmiFields(props: {
     <>
       <View style={styles.twoCol}>
         <View style={styles.flex}>
-          <Text style={styles.label}>First EMI month</Text>
+          <Text style={styles.label}>{tr('First EMI month')}</Text>
           <DateField monthOnly value={from} onChange={props.setFrom} />
         </View>
         <View style={styles.flex}>
-          <Text style={styles.label}>Last EMI month</Text>
+          <Text style={styles.label}>{tr('Last EMI month')}</Text>
           <DateField monthOnly value={to} onChange={props.setTo} />
         </View>
       </View>
-      <Text style={styles.label}>EMI each month (₹)</Text>
+      <Text style={styles.label}>{tr('EMI each month (₹)')}</Text>
       <AmountInput value={props.amount} onChangeText={props.setAmount} />
       {emi > 0 ? (
         <Pressable onPress={() => props.setAmount(String(emi / 100))} style={styles.suggest} accessibilityRole="button">
           <Ionicons name="calculator-outline" size={16} color={colors.accent} />
           <Text style={styles.link}>
-            {props.ratePct > 0 ? `At ${props.ratePct}% over ${months} months the EMI is ${rupees(emi)}.` : `${rupees(props.principalPaise ?? 0)} over ${months} months is ${rupees(emi)} a month.`} Tap to use it.
-          </Text>
+            {tr('{v} Tap to use it.', { v: props.ratePct > 0 ? tr('At {ratePct}% over {months} months the EMI is {emi}.', { ratePct: props.ratePct, months: months, emi: rupees(emi) }) : tr('{rupees} over {months} months is {emi} a month.', { rupees: rupees(props.principalPaise ?? 0), months: months, emi: rupees(emi) }) })}</Text>
         </Pressable>
       ) : null}
       {months > 0 && paise ? (
         <Text style={styles.summary}>
-          {months} {months === 1 ? 'payment' : 'payments'} · {rupees(paise * months)} in all
-        </Text>
+          {tr('{months} {v} · {rupees} in all', { months: months, v: months === 1 ? 'payment' : 'payments', rupees: rupees(paise * months) })}</Text>
       ) : null}
-      {MONTH_RE.test(from) && MONTH_RE.test(to) && months === 0 ? <Text style={styles.warn}>The last month is before the first month.</Text> : null}
+      {MONTH_RE.test(from) && MONTH_RE.test(to) && months === 0 ? <Text style={styles.warn}>{tr('The last month is before the first month.')}</Text> : null}
     </>
   );
 }
 
 function checkEmi(from: string, to: string, amount: string): { from: string; to: string; paise: number } | string {
   const paise = parseToPaise(amount);
-  if (!MONTH_RE.test(from) || !MONTH_RE.test(to)) return 'Pick the first and last EMI months.';
-  if (monthRange(from, to).length === 0) return 'The last month is before the first month.';
-  if (paise === null) return 'Enter the EMI amount, such as 12500.';
+  if (!MONTH_RE.test(from) || !MONTH_RE.test(to)) return tr('Pick the first and last EMI months.');
+  if (monthRange(from, to).length === 0) return tr('The last month is before the first month.');
+  if (paise === null) return tr('Enter the EMI amount, such as 12500.');
   return { from, to, paise };
 }
 
@@ -112,20 +111,20 @@ export function DebtForm({ debt, onDone }: { debt: Debt | null; onDone: (newId?:
 
   const save = () => {
     const principal = parseToPaise(amount);
-    if (!name.trim()) return Alert.alert('Enter a name');
-    if (principal === null) return Alert.alert('Check the amount', card ? 'Enter the card limit, such as 100000.' : 'Enter the amount borrowed, such as 50000.');
+    if (!name.trim()) return Alert.alert(tr('Enter a name'));
+    if (principal === null) return Alert.alert(tr('Check the amount'), card ? tr('Enter the card limit, such as 100000.') : tr('Enter the amount borrowed, such as 50000.'));
     const rPct = rate.trim() === '' || card ? 0 : Number(rate);
-    if (!Number.isFinite(rPct) || rPct < 0 || rPct > 100) return Alert.alert('Check the rate', 'Enter a yearly rate such as 8.5, or leave it empty.');
+    if (!Number.isFinite(rPct) || rPct < 0 || rPct > 100) return Alert.alert(tr('Check the rate'), tr('Enter a yearly rate such as 8.5, or leave it empty.'));
     const interestStart = rPct > 0 && MONTH_RE.test(start.trim()) ? start.trim() : rPct > 0 && withEmi ? emiFrom : null;
-    if (rPct > 0 && !interestStart) return Alert.alert('Check the month', 'Pick the month interest starts from.');
+    if (rPct > 0 && !interestStart) return Alert.alert(tr('Check the month'), tr('Pick the month interest starts from.'));
     const day = parseDay(dueDay);
-    if (day === 'bad') return Alert.alert('Check the due day', 'Enter a day of the month from 1 to 31, or leave it empty.');
+    if (day === 'bad') return Alert.alert(tr('Check the due day'), tr('Enter a day of the month from 1 to 31, or leave it empty.'));
     const emi = !debt && withEmi && !card ? checkEmi(emiFrom, emiTo, emiAmt) : null;
-    if (typeof emi === 'string') return Alert.alert('Check the EMI', emi);
+    if (typeof emi === 'string') return Alert.alert(tr('Check the EMI'), emi);
 
     const input = { name: name.trim(), principalPaise: principal, note: note.trim(), ratePct: rPct, interestStart, type, dueDay: day, logExpense };
     const err = debt ? updateDebt(debt.id, input) : addDebt(input);
-    if (err) return Alert.alert('Cannot save', err);
+    if (err) return Alert.alert(tr('Cannot save'), err);
     if (debt) {
       recalcInterest(debt.id);
       return onDone();
@@ -137,9 +136,9 @@ export function DebtForm({ debt, onDone }: { debt: Debt | null; onDone: (newId?:
 
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
-      <BackHeader title={debt ? 'Edit debt' : 'Add a debt'} onBack={() => onDone()} />
+      <BackHeader title={debt ? tr('Edit debt') : tr('Add a debt')} onBack={() => onDone()} />
 
-      <Text style={styles.label}>Type</Text>
+      <Text style={styles.label}>{tr('Type')}</Text>
       <View style={styles.typeGrid}>
         {DEBT_TYPES.map((dt) => {
           const on = dt.key === type;
@@ -158,7 +157,7 @@ export function DebtForm({ debt, onDone }: { debt: Debt | null; onDone: (newId?:
         })}
       </View>
 
-      <Text style={styles.label}>{card ? 'Card name' : 'Name'}</Text>
+      <Text style={styles.label}>{card ? tr('Card name') : tr('Name')}</Text>
       <TextInput
         style={styles.input}
         value={name}
@@ -168,10 +167,10 @@ export function DebtForm({ debt, onDone }: { debt: Debt | null; onDone: (newId?:
         returnKeyType="next"
         onSubmitEditing={() => amountRef.current?.focus()}
       />
-      <Text style={styles.label}>{card ? 'Credit limit (₹)' : 'Amount borrowed (₹)'}</Text>
+      <Text style={styles.label}>{card ? tr('Credit limit (₹)') : tr('Amount borrowed (₹)')}</Text>
       <AmountInput inputRef={amountRef} value={amount} onChangeText={setAmount} />
 
-      <Text style={styles.label}>{card ? 'Bill due day (1-31, optional)' : 'EMI due day (1-31, optional)'}</Text>
+      <Text style={styles.label}>{card ? tr('Bill due day (1-31, optional)') : tr('EMI due day (1-31, optional)')}</Text>
       <TextInput
         style={styles.input}
         value={dueDay}
@@ -183,30 +182,29 @@ export function DebtForm({ debt, onDone }: { debt: Debt | null; onDone: (newId?:
 
       {!card ? (
         <>
-          <Text style={styles.label}>Yearly interest rate % (optional)</Text>
+          <Text style={styles.label}>{tr('Yearly interest rate % (optional)')}</Text>
           <TextInput style={styles.input} value={rate} onChangeText={setRate} keyboardType="decimal-pad" placeholder="e.g. 8.5" placeholderTextColor={colors.muted} />
           {ratePct > 0 && !(withEmi && !debt) ? (
             <>
-              <Text style={styles.label}>Interest counted from</Text>
+              <Text style={styles.label}>{tr('Interest counted from')}</Text>
               <DateField monthOnly value={start} onChange={setStart} />
               <Text style={styles.hint}>
-                With a rate, a debt that has one payment is set to the amount borrowed plus simple interest up to the month of that payment.
-              </Text>
+                {tr('With a rate, a debt that has one payment is set to the amount borrowed plus simple interest up to the month of that payment.')}</Text>
             </>
           ) : null}
         </>
       ) : null}
 
-      <Text style={styles.label}>Note (optional)</Text>
+      <Text style={styles.label}>{tr('Note (optional)')}</Text>
       <TextInput style={styles.input} value={note} onChangeText={setNote} />
 
       <View style={styles.switchRow}>
         <View style={styles.flex}>
-          <Text style={styles.switchTitle}>Add an expense when I mark a payment paid</Text>
+          <Text style={styles.switchTitle}>{tr('Add an expense when I mark a payment paid')}</Text>
           <Text style={styles.hint}>
             {card
-              ? 'Leave this off if you already enter your card purchases as expenses, so they are not counted twice.'
-              : 'The payment shows in Entries under "EMI / Debt" and in your reports.'}
+              ? tr('Leave this off if you already enter your card purchases as expenses, so they are not counted twice.')
+              : tr('The payment shows in Entries under "EMI / Debt" and in your reports.')}
           </Text>
         </View>
         <Switch value={logExpense} onValueChange={(v) => { setLogExpense(v); setTouchedLog(true); }} />
@@ -217,8 +215,8 @@ export function DebtForm({ debt, onDone }: { debt: Debt | null; onDone: (newId?:
           <Pressable style={styles.switchRow} onPress={() => setWithEmi(!withEmi)} accessibilityRole="switch" accessibilityState={{ checked: withEmi }}>
             <Ionicons name="repeat-outline" size={22} color={colors.accent} />
             <View style={styles.flex}>
-              <Text style={styles.switchTitle}>Monthly EMI</Text>
-              <Text style={styles.hint}>Plan the same payment every month, from one month to another.</Text>
+              <Text style={styles.switchTitle}>{tr('Monthly EMI')}</Text>
+              <Text style={styles.hint}>{tr('Plan the same payment every month, from one month to another.')}</Text>
             </View>
             <Switch value={withEmi} onValueChange={setWithEmi} />
           </Pressable>
@@ -231,7 +229,7 @@ export function DebtForm({ debt, onDone }: { debt: Debt | null; onDone: (newId?:
         </View>
       ) : null}
 
-      <Button title="Save" onPress={save} />
+      <Button title={tr('Save')} onPress={save} />
     </ScrollView>
   );
 }
@@ -245,12 +243,12 @@ export function ScheduleForm({ debt, onDone }: { debt: Debt; onDone: () => void 
 
   const save = () => {
     const emi = checkEmi(from, to, amount);
-    if (typeof emi === 'string') return Alert.alert('Check the EMI', emi);
+    if (typeof emi === 'string') return Alert.alert(tr('Check the EMI'), emi);
     const r = addPaymentSchedule(debt.id, emi.from, emi.to, emi.paise);
     if (r.skipped > 0) {
       Alert.alert(
-        `Added ${r.added} ${r.added === 1 ? 'payment' : 'payments'}`,
-        `${r.skipped} ${r.skipped === 1 ? 'month already had a payment and was' : 'months already had a payment and were'} left as they were.`,
+        tr('Added {added} {v}', { added: r.added, v: r.added === 1 ? 'payment' : 'payments' }),
+        tr('{skipped} {v} left as they were.', { skipped: r.skipped, v: r.skipped === 1 ? tr('month already had a payment and was') : tr('months already had a payment and were') }),
       );
     }
     onDone();
@@ -258,13 +256,13 @@ export function ScheduleForm({ debt, onDone }: { debt: Debt; onDone: () => void 
 
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
-      <BackHeader title={card ? 'Monthly payments' : 'Monthly EMIs'} onBack={onDone} />
-      <Text style={styles.hint}>{debt.name}: adds one payment for every month in the range. Months that already have a payment are skipped.</Text>
+      <BackHeader title={card ? tr('Monthly payments') : tr('Monthly EMIs')} onBack={onDone} />
+      <Text style={styles.hint}>{tr('{name}: adds one payment for every month in the range. Months that already have a payment are skipped.', { name: debt.name })}</Text>
       <EmiFields
         from={from} setFrom={setFrom} to={to} setTo={setTo} amount={amount} setAmount={setAmount}
         principalPaise={card || debt.paidPaise > 0 || debt.plannedPaise > 0 ? null : debt.principalPaise} ratePct={debt.ratePct}
       />
-      <Button title="Add payments" onPress={save} />
+      <Button title={tr('Add payments')} onPress={save} />
     </ScrollView>
   );
 }
@@ -281,32 +279,32 @@ export function PaymentForm({ debt, payment, onDone }: { debt: Debt; payment: De
 
   const save = () => {
     const paise = parseToPaise(amount);
-    if (!MONTH_RE.test(month.trim())) return Alert.alert('Check the month', 'Pick a month.');
-    if (paise === null) return Alert.alert('Check the amount', 'Enter a number such as 6000.');
+    if (!MONTH_RE.test(month.trim())) return Alert.alert(tr('Check the month'), tr('Pick a month.'));
+    if (paise === null) return Alert.alert(tr('Check the amount'), tr('Enter a number such as 6000.'));
     if (payment) updatePayment(payment.id, month.trim(), paise);
     else addPayment(debt.id, month.trim(), paise);
     onDone();
   };
 
-  const what = card ? 'bill' : 'payment';
+  const what = card ? tr('bill') : tr('payment');
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
-      <BackHeader title={payment ? `Edit ${what}` : `Add a ${what}`} onBack={onDone} />
+      <BackHeader title={payment ? tr('Edit {what}', { what: what }) : tr('Add a {what}', { what: what })} onBack={onDone} />
       <Text style={styles.hint}>{debt.name}</Text>
-      <Text style={styles.label}>{card ? 'Bill month' : 'Month'}</Text>
+      <Text style={styles.label}>{card ? tr('Bill month') : tr('Month')}</Text>
       <DateField monthOnly value={month} onChange={setMonth} />
-      <Text style={styles.label}>{card ? 'Bill amount (₹)' : 'Amount (₹)'}</Text>
+      <Text style={styles.label}>{card ? tr('Bill amount (₹)') : tr('Amount (₹)')}</Text>
       <AmountInput value={amount} onChangeText={setAmount} />
       {suggestion !== null ? (
         <Pressable onPress={() => setAmount(String(suggestion / 100))}>
-          <Text style={styles.link}>Borrowed plus interest to that month is {rupees(suggestion)}. Tap to use it.</Text>
+          <Text style={styles.link}>{tr('Borrowed plus interest to that month is {suggestion}. Tap to use it.', { suggestion: rupees(suggestion) })}</Text>
         </Pressable>
       ) : null}
       {card && debt.principalPaise > 0 && (parseToPaise(amount) ?? 0) > debt.principalPaise ? (
-        <Text style={styles.warn}>This is more than the card limit of {rupees(debt.principalPaise)}.</Text>
+        <Text style={styles.warn}>{tr('This is more than the card limit of {principalPaise}.', { principalPaise: rupees(debt.principalPaise) })}</Text>
       ) : null}
-      {payment?.paid && debt.logExpense ? <Text style={styles.hint}>This {what} is marked paid, so its expense entry is updated to the new amount.</Text> : null}
-      <Button title="Save" onPress={save} />
+      {payment?.paid && debt.logExpense ? <Text style={styles.hint}>{tr('This {what} is marked paid, so its expense entry is updated to the new amount.', { what: what })}</Text> : null}
+      <Button title={tr('Save')} onPress={save} />
     </ScrollView>
   );
 }

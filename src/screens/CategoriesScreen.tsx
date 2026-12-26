@@ -26,15 +26,16 @@ import {
 import { rupees } from '../format';
 import { showToast } from '../toast';
 import { colorFor, colors, radius, tint } from '../theme';
+import { tr } from '../i18n';
 
 type Tab = 'expense' | 'income' | 'account';
 
 interface Row { id: number; name: string; uses: number; balancePaise?: number; parentId?: number | null }
 
 const TABS: { k: Tab; label: string; icon: IconName }[] = [
-  { k: 'expense', label: 'Expenses', icon: 'arrow-up-circle-outline' },
-  { k: 'income', label: 'Income', icon: 'arrow-down-circle-outline' },
-  { k: 'account', label: 'Accounts', icon: 'wallet-outline' },
+  { k: 'expense', label: tr('Expenses'), icon: 'arrow-up-circle-outline' },
+  { k: 'income', label: tr('Income'), icon: 'arrow-down-circle-outline' },
+  { k: 'account', label: tr('Accounts'), icon: 'wallet-outline' },
 ];
 
 const HINTS: Record<Tab, { add: string; about: string }> = {
@@ -116,7 +117,7 @@ function ItemRow(props: {
   const save = () => {
     if (name.trim() === row.name) { setEditing(false); return; }
     const err = props.onRename(name);
-    if (err) Alert.alert('Cannot rename', err);
+    if (err) Alert.alert(tr('Cannot rename'), err);
     else setEditing(false);
   };
 
@@ -140,10 +141,10 @@ function ItemRow(props: {
             selectTextOnFocus
             returnKeyType="done"
             onSubmitEditing={save}
-            accessibilityLabel={`New name for ${row.name}`}
+            accessibilityLabel={tr('New name for {name}', { name: row.name })}
           />
-          <RoundButton icon="checkmark" color={colors.income} label="Save name" onPress={save} />
-          <RoundButton icon="close" color={colors.muted} label="Cancel" onPress={() => { setName(row.name); setEditing(false); }} />
+          <RoundButton icon="checkmark" color={colors.income} label={tr('Save name')} onPress={save} />
+          <RoundButton icon="close" color={colors.muted} label={tr('Cancel')} onPress={() => { setName(row.name); setEditing(false); }} />
         </>
       ) : (
         <>
@@ -151,7 +152,7 @@ function ItemRow(props: {
             style={[styles.flex, styles.nameWrap]}
             onPress={onPressName}
             accessibilityRole="button"
-            accessibilityLabel={props.onToggle ? `${props.expanded ? 'Hide' : 'Show'} sub-categories of ${row.name}` : `Rename ${row.name}`}
+            accessibilityLabel={props.onToggle ? tr('{v} sub-categories of {name}', { v: props.expanded ? tr('Hide') : tr('Show'), name: row.name }) : tr('Rename {name}', { name: row.name })}
           >
             <View style={styles.flex}>
               <Text style={[styles.name, isSub && styles.subName]} numberOfLines={1}>{row.name}</Text>
@@ -167,12 +168,12 @@ function ItemRow(props: {
             ) : null}
           </Pressable>
           <View style={styles.buttons}>
-            {props.onMove ? <RoundButton icon="swap-vertical" color={colors.income} label={`Move ${row.name}`} onPress={props.onMove} /> : null}
-            <RoundButton icon="pencil" color={colors.accent} label={`Rename ${row.name}`} onPress={() => setEditing(true)} />
+            {props.onMove ? <RoundButton icon="swap-vertical" color={colors.income} label={tr('Move {name}', { name: row.name })} onPress={props.onMove} /> : null}
+            <RoundButton icon="pencil" color={colors.accent} label={tr('Rename {name}', { name: row.name })} onPress={() => setEditing(true)} />
             <RoundButton
               icon={blocked ? 'lock-closed-outline' : 'trash-outline'}
               color={colors.expense}
-              label={blocked ? `${row.name} is in use` : `Delete ${row.name}`}
+              label={blocked ? tr('{name} is in use', { name: row.name }) : tr('Delete {name}', { name: row.name })}
               onPress={props.onDelete}
               faded={blocked}
             />
@@ -190,13 +191,13 @@ function MoveSheet(props: { row: Row | null; mains: Row[]; subCountOf: (id: numb
   const targets = row ? props.mains.filter((m) => m.id !== row.id && m.id !== row.parentId) : [];
   return (
     <Modal visible={!!row} transparent animationType="slide" onRequestClose={props.onClose}>
-      <Pressable style={styles.backdrop} onPress={props.onClose} accessibilityLabel="Close" />
+      <Pressable style={styles.backdrop} onPress={props.onClose} accessibilityLabel={tr('Close')} />
       {row ? (
         <View style={styles.sheet}>
           <View style={styles.grabber} />
-          <Text style={styles.sheetTitle}>Move {row.name}</Text>
+          <Text style={styles.sheetTitle}>{tr('Move {name}', { name: row.name })}</Text>
           <Text style={styles.sheetSub}>
-            {row.uses > 0 ? `Its ${row.uses} ${row.uses === 1 ? 'entry moves' : 'entries move'} with it.` : 'Pick where it should go.'}
+            {row.uses > 0 ? tr('Its {uses} {v} with it.', { uses: row.uses, v: row.uses === 1 ? tr('entry moves') : tr('entries move') }) : tr('Pick where it should go.')}
           </Text>
           <ScrollView style={styles.sheetList} contentContainerStyle={styles.sheetListContent}>
             {row.parentId ? (
@@ -205,21 +206,21 @@ function MoveSheet(props: { row: Row | null; mains: Row[]; subCountOf: (id: numb
                   <Ionicons name="arrow-up-circle-outline" size={22} color={colors.income} />
                 </View>
                 <View style={styles.flex}>
-                  <Text style={styles.name}>Make it a main category</Text>
-                  <Text style={styles.sub}>It will stand on its own in the list</Text>
+                  <Text style={styles.name}>{tr('Make it a main category')}</Text>
+                  <Text style={styles.sub}>{tr('It will stand on its own in the list')}</Text>
                 </View>
               </Pressable>
             ) : null}
-            <Text style={styles.sheetGroup}>Put it under</Text>
-            {targets.length === 0 ? <Text style={styles.sub}>There is no other main category yet.</Text> : null}
+            <Text style={styles.sheetGroup}>{tr('Put it under')}</Text>
+            {targets.length === 0 ? <Text style={styles.sub}>{tr('There is no other main category yet.')}</Text> : null}
             {targets.map((m) => {
               const n = props.subCountOf(m.id);
               return (
-                <Pressable key={m.id} style={({ pressed }) => [styles.option, pressed && styles.pressed]} onPress={() => props.onPick(m.id)} accessibilityRole="button" accessibilityLabel={`Move under ${m.name}`}>
+                <Pressable key={m.id} style={({ pressed }) => [styles.option, pressed && styles.pressed]} onPress={() => props.onPick(m.id)} accessibilityRole="button" accessibilityLabel={tr('Move under {name}', { name: m.name })}>
                   <Badge name={m.name} />
                   <View style={styles.flex}>
                     <Text style={styles.name} numberOfLines={1}>{m.name}</Text>
-                    <Text style={styles.sub}>{n ? `${n} sub-categor${n === 1 ? 'y' : 'ies'}` : 'No sub-categories yet'}</Text>
+                    <Text style={styles.sub}>{n ? tr('{n} sub-categor{v}', { n: n, v: n === 1 ? 'y' : 'ies' }) : tr('No sub-categories yet')}</Text>
                   </View>
                   <Ionicons name="chevron-forward" size={18} color={colors.muted} />
                 </Pressable>
@@ -227,7 +228,7 @@ function MoveSheet(props: { row: Row | null; mains: Row[]; subCountOf: (id: numb
             })}
           </ScrollView>
           <Pressable style={styles.sheetCancel} onPress={props.onClose} accessibilityRole="button">
-            <Text style={styles.sheetCancelText}>Cancel</Text>
+            <Text style={styles.sheetCancelText}>{tr('Cancel')}</Text>
           </Pressable>
         </View>
       ) : null}
@@ -240,7 +241,7 @@ function AddSub(props: { mainName: string; onAdd: (name: string) => string | nul
   const add = () => {
     if (!name.trim()) return;
     const err = props.onAdd(name);
-    if (err) Alert.alert('Cannot add', err);
+    if (err) Alert.alert(tr('Cannot add'), err);
     else setName('');
   };
   return (
@@ -251,7 +252,7 @@ function AddSub(props: { mainName: string; onAdd: (name: string) => string | nul
         style={[styles.subInput, styles.flex]}
         value={name}
         onChangeText={setName}
-        placeholder="New sub-category"
+        placeholder={tr('New sub-category')}
         placeholderTextColor={colors.muted}
         returnKeyType="done"
         onSubmitEditing={add}
@@ -262,9 +263,9 @@ function AddSub(props: { mainName: string; onAdd: (name: string) => string | nul
         onPress={add}
         disabled={!name.trim()}
         accessibilityRole="button"
-        accessibilityLabel={`Add sub-category to ${props.mainName}`}
+        accessibilityLabel={tr('Add sub-category to {mainName}', { mainName: props.mainName })}
       >
-        <Text style={styles.subAddText}>Add</Text>
+        <Text style={styles.subAddText}>{tr('Add')}</Text>
       </Pressable>
     </View>
   );
@@ -299,13 +300,13 @@ export default function CategoriesScreen({ onBack }: { onBack: () => void }) {
   const subsOf = (id: number) => items.filter((r) => r.parentId === id);
   const mainCount = (k: Tab) => rows[k].filter((r) => !r.parentId).length;
   const isAccount = tab === 'account';
-  const what = isAccount ? 'account' : 'category';
+  const what = isAccount ? tr('account') : tr('category');
 
   const add = () => {
     if (!newName.trim()) return;
     const err = isAccount ? addAccount(newName) : addCategory(newName, tab);
-    if (err) { Alert.alert('Cannot add', err); return; }
-    showToast(`Added ${newName.trim()}`);
+    if (err) { Alert.alert(tr('Cannot add'), err); return; }
+    showToast(tr('Added {trim}', { trim: newName.trim() }));
     setNewName('');
     reload();
   };
@@ -320,7 +321,7 @@ export default function CategoriesScreen({ onBack }: { onBack: () => void }) {
     if (isAccount) return null;
     const err = addCategory(name, tab, parentId);
     if (!err) {
-      showToast(`Added ${name.trim()}`);
+      showToast(tr('Added {trim}', { trim: name.trim() }));
       reload();
     }
     return err;
@@ -330,8 +331,8 @@ export default function CategoriesScreen({ onBack }: { onBack: () => void }) {
     const n = subsOf(row.id).length;
     if (n > 0) {
       Alert.alert(
-        `${row.name} has sub-categories`,
-        `Only a category without its own sub-categories can go under another one. Move or delete its ${n} sub-categor${n === 1 ? 'y' : 'ies'} first.`,
+        tr('{name} has sub-categories', { name: row.name }),
+        tr('Only a category without its own sub-categories can go under another one. Move or delete its {n} sub-categor{v} first.', { n: n, v: n === 1 ? 'y' : 'ies' }),
       );
       return;
     }
@@ -341,13 +342,13 @@ export default function CategoriesScreen({ onBack }: { onBack: () => void }) {
   const doMove = (row: Row, parentId: number | null) => {
     const err = moveCategory(row.id, parentId);
     if (err) {
-      Alert.alert('Cannot move', err);
+      Alert.alert(tr('Cannot move'), err);
       return;
     }
     const target = parentId === null ? null : mains.find((m) => m.id === parentId);
     if (target) setOpen((o) => new Set(o).add(target.id));
     reload();
-    showToast(target ? `Moved ${row.name} under ${target.name}` : `${row.name} is now a main category`);
+    showToast(target ? tr('Moved {name} under {name2}', { name: row.name, name2: target.name }) : tr('{name} is now a main category', { name: row.name }));
   };
 
   const pickMove = (parentId: number | null) => {
@@ -357,11 +358,11 @@ export default function CategoriesScreen({ onBack }: { onBack: () => void }) {
     if (parentId !== null && !row.parentId && hasBudget(row.id)) {
       const target = mains.find((m) => m.id === parentId)?.name ?? 'it';
       Alert.alert(
-        `Move ${row.name} under ${target}?`,
-        `${row.name} has a monthly budget. Budgets are set on main categories, so it will be removed; its spending will count towards ${target}'s budget instead.`,
+        tr('Move {name} under {target}?', { name: row.name, target: target }),
+        tr('{name} has a monthly budget. Budgets are set on main categories, so it will be removed; its spending will count towards {target}\'s budget instead.', { name: row.name, target: target }),
         [
-          { text: 'Cancel', style: 'cancel' },
-          { text: 'Move', onPress: () => doMove(row, parentId) },
+          { text: tr('Cancel'), style: 'cancel' },
+          { text: tr('Move'), onPress: () => doMove(row, parentId) },
         ],
       );
       return;
@@ -373,22 +374,22 @@ export default function CategoriesScreen({ onBack }: { onBack: () => void }) {
     const subCount = isAccount ? 0 : categorySubCount(row.id);
     if (subCount > 0) {
       Alert.alert(
-        `${row.name} has sub-categories`,
-        `Delete or move its ${subCount} sub-categor${subCount === 1 ? 'y' : 'ies'} first. You can also rename it.`,
+        tr('{name} has sub-categories', { name: row.name }),
+        tr('Delete or move its {subCount} sub-categor{v} first. You can also rename it.', { subCount: subCount, v: subCount === 1 ? 'y' : 'ies' }),
       );
       return;
     }
     if (row.uses > 0) {
       Alert.alert(
-        `${row.name} is in use`,
-        `It is used by ${row.uses} ${row.uses === 1 ? 'entry or item' : 'entries or items'}, so it cannot be deleted. You can rename it, or change those entries first.`,
+        tr('{name} is in use', { name: row.name }),
+        tr('It is used by {uses} {v}, so it cannot be deleted. You can rename it, or change those entries first.', { uses: row.uses, v: row.uses === 1 ? tr('entry or item') : tr('entries or items') }),
       );
       return;
     }
-    Alert.alert(`Delete ${row.name}?`, `This ${what} is not used anywhere. You can undo right after.`, [
-      { text: 'Cancel', style: 'cancel' },
+    Alert.alert(tr('Delete {name}?', { name: row.name }), tr('This {what} is not used anywhere. You can undo right after.', { what: what }), [
+      { text: tr('Cancel'), style: 'cancel' },
       {
-        text: 'Delete',
+        text: tr('Delete'),
         style: 'destructive',
         onPress: () => {
           const kind: SnapshotKind = isAccount ? 'account' : 'category';
@@ -396,14 +397,14 @@ export default function CategoriesScreen({ onBack }: { onBack: () => void }) {
           if (isAccount) deleteAccount(row.id);
           else deleteCategory(row.id);
           reload();
-          showToast(`Deleted ${row.name}`, { label: 'Undo', onPress: () => { restoreSnapshot(snap); reload(); } });
+          showToast(tr('Deleted {name}', { name: row.name }), { label: tr('Undo'), onPress: () => { restoreSnapshot(snap); reload(); } });
         },
       },
     ]);
   };
 
   return (
-    <Shell title="Categories and accounts" onBack={onBack}>
+    <Shell title={tr('Categories and accounts')} onBack={onBack}>
       <View style={styles.segment}>
         {TABS.map(({ k, label, icon }) => {
           const on = tab === k;
@@ -444,15 +445,15 @@ export default function CategoriesScreen({ onBack }: { onBack: () => void }) {
           onPress={add}
           disabled={!newName.trim()}
           accessibilityRole="button"
-          accessibilityLabel={`Add ${what}`}
+          accessibilityLabel={tr('Add {what}', { what: what })}
         >
-          <Text style={styles.addText}>Add</Text>
+          <Text style={styles.addText}>{tr('Add')}</Text>
         </Pressable>
       </View>
 
       <View style={styles.list}>
         {mains.length === 0 ? (
-          <Text style={styles.empty}>Nothing here yet. Add one above.</Text>
+          <Text style={styles.empty}>{tr('Nothing here yet. Add one above.')}</Text>
         ) : (
           mains.map((r, i) => {
             const subs = subsOf(r.id);
@@ -499,8 +500,8 @@ export default function CategoriesScreen({ onBack }: { onBack: () => void }) {
         <Ionicons name="information-circle-outline" size={16} color={colors.muted} />
         <Text style={styles.tipText}>
           {isAccount
-            ? 'Tap a name or the pencil to rename it. A lock means it is used by entries, so it cannot be deleted; renaming keeps all those entries.'
-            : 'Tap a category to see its sub-categories and add new ones, like Movies under Entertainment. The arrows move a category under another one (or back out). The pencil renames. A lock means it is in use, so it cannot be deleted.'}
+            ? tr('Tap a name or the pencil to rename it. A lock means it is used by entries, so it cannot be deleted; renaming keeps all those entries.')
+            : tr('Tap a category to see its sub-categories and add new ones, like Movies under Entertainment. The arrows move a category under another one (or back out). The pencil renames. A lock means it is in use, so it cannot be deleted.')}
         </Text>
       </View>
       <MoveSheet row={moving} mains={mains} subCountOf={(id) => subsOf(id).length} onPick={pickMove} onClose={() => setMoving(null)} />

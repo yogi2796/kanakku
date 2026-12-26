@@ -1,4 +1,6 @@
-// Date ranges for the Reports tab. All dates are YYYY-MM-DD; both ends are included.
+import { monthLabel, monthNamesShort } from './format';
+
+import { tr } from './i18n';// Date ranges for the Reports tab. All dates are YYYY-MM-DD; both ends are included.
 
 export type PeriodKind = 'this' | 'last' | 'last3' | 'year' | 'custom';
 
@@ -11,8 +13,7 @@ export interface Period {
   months: number; // how many calendar months the range touches
 }
 
-const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const MONTH_LONG = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const MON = monthNamesShort();
 
 const pad = (n: number) => String(n).padStart(2, '0');
 
@@ -52,8 +53,8 @@ export function labelFor(from: string, to: string): string {
   const [fy, fmo] = fm.split('-').map(Number);
   const [ty, tmo] = tm.split('-').map(Number);
   const wholeMonths = from === monthStart(fm) && to === monthEnd(tm);
-  if (wholeMonths && fm === tm) return `${MONTH_LONG[fmo - 1]} ${fy}`;
-  if (wholeMonths && fmo === 1 && tmo === 12 && fy === ty) return `Jan – Dec ${fy}`;
+  if (wholeMonths && fm === tm) return monthLabel(`${fy}-${pad(fmo)}`);
+  if (wholeMonths && fmo === 1 && tmo === 12 && fy === ty) return tr('Jan – Dec {fy}', { fy: fy });
   if (wholeMonths) return fy === ty ? `${MON[fmo - 1]} – ${MON[tmo - 1]} ${ty}` : `${MON[fmo - 1]} ${fy} – ${MON[tmo - 1]} ${ty}`;
   if (from === to) return dayText(from, true);
   return `${dayText(from, fy !== ty)} – ${dayText(to, true)}`;

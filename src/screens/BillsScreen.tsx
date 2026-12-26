@@ -34,17 +34,18 @@ import EmptyState from '../components/EmptyState';
 import { AddButton, IconBubble, Panel, SectionHeader, shared } from '../components/Display';
 import { Button, Chip } from '../components/ui';
 import { colors, radius, tint } from '../theme';
+import { tr } from '../i18n';
 
 type Sub = { t: 'list' } | { t: 'form'; id: number | null } | { t: 'detail'; id: number };
 type Filter = 'all' | 'subscription' | 'bill';
 
 const REMIND: { v: number; label: string }[] = [
-  { v: -1, label: 'Off' },
-  { v: 0, label: 'On the day' },
-  { v: 1, label: '1 day before' },
-  { v: 2, label: '2 days' },
-  { v: 3, label: '3 days' },
-  { v: 7, label: 'A week' },
+  { v: -1, label: tr('Off') },
+  { v: 0, label: tr('On the day') },
+  { v: 1, label: tr('1 day before') },
+  { v: 2, label: tr('2 days') },
+  { v: 3, label: tr('3 days') },
+  { v: 7, label: tr('A week') },
 ];
 
 const shortDate = (iso: string) => dayLabel(iso, todayIso());
@@ -73,37 +74,37 @@ export default function BillsScreen({ onBack }: { onBack: () => void }) {
 
   const pay = (b: Bill, amountPaise: number, paidOn: string, accountId: number | null, addEntry: boolean) => {
     const r = payBill(b.id, amountPaise, paidOn, accountId, addEntry);
-    if (typeof r === 'string') return Alert.alert('Cannot mark paid', r);
+    if (typeof r === 'string') return Alert.alert(tr('Cannot mark paid'), r);
     success();
     setPaying(null);
     reload();
     refreshReminders();
-    showToast(`Paid ${b.name} ${rupees(amountPaise)}`, { label: 'Undo', onPress: () => { undoBillPayment(r); reload(); refreshReminders(); } });
+    showToast(tr('Paid {name} {amountPaise}', { name: b.name, amountPaise: rupees(amountPaise) }), { label: tr('Undo'), onPress: () => { undoBillPayment(r); reload(); refreshReminders(); } });
   };
 
   const skip = (b: Bill) =>
-    Alert.alert(`Skip ${b.name} this time?`, `Moves the due date from ${shortDate(b.nextDue)} to the next one without paying.`, [
-      { text: 'Cancel', style: 'cancel' },
+    Alert.alert(tr('Skip {name} this time?', { name: b.name }), tr('Moves the due date from {shortDate} to the next one without paying.', { shortDate: shortDate(b.nextDue) }), [
+      { text: tr('Cancel'), style: 'cancel' },
       {
-        text: 'Skip',
+        text: tr('Skip'),
         onPress: () => {
           skipBill(b.id);
           reload();
           refreshReminders();
           const pid = listBillPayments(b.id)[0]?.id;
-          showToast(`Skipped ${b.name}`, pid ? { label: 'Undo', onPress: () => { undoBillPayment(pid); reload(); refreshReminders(); } } : undefined);
+          showToast(tr('Skipped {name}', { name: b.name }), pid ? { label: tr('Undo'), onPress: () => { undoBillPayment(pid); reload(); refreshReminders(); } } : undefined);
         },
       },
     ]);
 
   const remove = (b: Bill) =>
-    confirmDelete(`Delete ${b.name}?`, 'Its payment history goes too. Expense entries it added stay in Entries. You can undo right after.', () => {
+    confirmDelete(tr('Delete {name}?', { name: b.name }), tr('Its payment history goes too. Expense entries it added stay in Entries. You can undo right after.'), () => {
       const snap = takeSnapshot('bill', b.id);
       deleteBill(b.id);
       setSub({ t: 'list' });
       reload();
       refreshReminders();
-      showToast(`Deleted ${b.name}`, { label: 'Undo', onPress: () => { restoreSnapshot(snap); reload(); refreshReminders(); } });
+      showToast(tr('Deleted {name}', { name: b.name }), { label: tr('Undo'), onPress: () => { restoreSnapshot(snap); reload(); refreshReminders(); } });
     });
 
   const sheet = paying ? <PaySheet bill={paying} onClose={() => setPaying(null)} onPay={pay} /> : null;
@@ -153,34 +154,34 @@ export default function BillsScreen({ onBack }: { onBack: () => void }) {
   const shown = bills.filter((b) => filter === 'all' || b.kind === filter);
   const soon = todayPlus(today, 7);
   const groups: { key: string; title: string; icon: React.ComponentProps<typeof Ionicons>['name']; color: string; items: Bill[] }[] = [
-    { key: 'over', title: 'Overdue', icon: 'alert-circle-outline', color: colors.expense, items: shown.filter((b) => b.active && b.nextDue < today) },
-    { key: 'soon', title: 'Due in the next 7 days', icon: 'time-outline', color: '#f59e0b', items: shown.filter((b) => b.active && b.nextDue >= today && b.nextDue <= soon) },
-    { key: 'later', title: 'Later', icon: 'calendar-outline', color: colors.accent, items: shown.filter((b) => b.active && b.nextDue > soon) },
-    { key: 'paused', title: 'Paused', icon: 'pause-circle-outline', color: colors.muted, items: shown.filter((b) => !b.active) },
+    { key: 'over', title: tr('Overdue'), icon: 'alert-circle-outline', color: colors.expense, items: shown.filter((b) => b.active && b.nextDue < today) },
+    { key: 'soon', title: tr('Due in the next 7 days'), icon: 'time-outline', color: '#f59e0b', items: shown.filter((b) => b.active && b.nextDue >= today && b.nextDue <= soon) },
+    { key: 'later', title: tr('Later'), icon: 'calendar-outline', color: colors.accent, items: shown.filter((b) => b.active && b.nextDue > soon) },
+    { key: 'paused', title: tr('Paused'), icon: 'pause-circle-outline', color: colors.muted, items: shown.filter((b) => !b.active) },
   ];
   const dueSoonTotal = active.filter((b) => b.nextDue <= soon).reduce((s, b) => s + b.amountPaise, 0);
 
   return (
     <>
       <ScrollView style={styles.screen} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        <BackHeader title="Bills and subscriptions" onBack={onBack} />
+        <BackHeader title={tr('Bills and subscriptions')} onBack={onBack} />
 
         <View style={shared.hero}>
-          <Text style={shared.heroLabel}>Costs you each month</Text>
+          <Text style={shared.heroLabel}>{tr('Costs you each month')}</Text>
           <Text style={shared.heroAmount} numberOfLines={1} adjustsFontSizeToFit>{rupees(monthly)}</Text>
-          <Text style={shared.heroCaption}>{rupees(yearly)} a year across {active.length} active {active.length === 1 ? 'item' : 'items'}</Text>
+          <Text style={shared.heroCaption}>{tr('{yearly} a year across {length} active {v}', { yearly: rupees(yearly), length: active.length, v: active.length === 1 ? 'item' : 'items' })}</Text>
           <View style={shared.statRow}>
             <View style={shared.stat}>
               <View style={shared.statIcon}><Ionicons name="refresh-circle" size={18} color="#8b5cf6" /></View>
               <View style={styles.flex}>
-                <Text style={shared.statLabel}>Subscriptions</Text>
-                <Text style={shared.statValue} numberOfLines={1} adjustsFontSizeToFit>{rupees(subsMonthly)}/mo</Text>
+                <Text style={shared.statLabel}>{tr('Subscriptions')}</Text>
+                <Text style={shared.statValue} numberOfLines={1} adjustsFontSizeToFit>{tr('{subsMonthly}/mo', { subsMonthly: rupees(subsMonthly) })}</Text>
               </View>
             </View>
             <View style={shared.stat}>
               <View style={shared.statIcon}><Ionicons name="time" size={16} color="#f59e0b" /></View>
               <View style={styles.flex}>
-                <Text style={shared.statLabel}>Due in 7 days</Text>
+                <Text style={shared.statLabel}>{tr('Due in 7 days')}</Text>
                 <Text style={shared.statValue} numberOfLines={1} adjustsFontSizeToFit>{rupees(dueSoonTotal)}</Text>
               </View>
             </View>
@@ -191,7 +192,7 @@ export default function BillsScreen({ onBack }: { onBack: () => void }) {
           <View style={styles.segment}>
             {(['all', 'subscription', 'bill'] as Filter[]).map((f) => (
               <Pressable key={f} style={[styles.segBtn, filter === f && styles.segOn]} onPress={() => setFilter(f)} accessibilityRole="button" accessibilityState={{ selected: filter === f }}>
-                <Text style={[styles.segText, filter === f && styles.segTextOn]}>{f === 'all' ? 'All' : f === 'subscription' ? 'Subscriptions' : 'Bills'}</Text>
+                <Text style={[styles.segText, filter === f && styles.segTextOn]}>{f === 'all' ? tr('All') : f === 'subscription' ? tr('Subscriptions') : tr('Bills')}</Text>
               </Pressable>
             ))}
           </View>
@@ -210,16 +211,15 @@ export default function BillsScreen({ onBack }: { onBack: () => void }) {
 
         {bills.length === 0 ? (
           <Panel>
-            <EmptyState icon="receipt-outline" title="No bills yet" text="Add your subscriptions and regular bills to see what they cost and get a reminder before each one is due." />
+            <EmptyState icon="receipt-outline" title={tr('No bills yet')} text={tr('Add your subscriptions and regular bills to see what they cost and get a reminder before each one is due.')} />
           </Panel>
         ) : shown.length === 0 ? (
-          <Text style={styles.hint}>Nothing here yet.</Text>
+          <Text style={styles.hint}>{tr('Nothing here yet.')}</Text>
         ) : null}
 
-        <AddButton label="Add a bill or subscription" onPress={() => setSub({ t: 'form', id: null })} />
+        <AddButton label={tr('Add a bill or subscription')} onPress={() => setSub({ t: 'form', id: null })} />
         <Text style={styles.hint}>
-          Tap Pay when you pay: it adds the expense to Entries and moves the due date on. Turn on Bill reminder in Settings, then Reminders, to be told before each is due.
-        </Text>
+          {tr('Tap Pay when you pay: it adds the expense to Entries and moves the due date on. Turn on Bill reminder in Settings, then Reminders, to be told before each is due.')}</Text>
       </ScrollView>
       {sheet}
     </>
@@ -242,7 +242,7 @@ function BillRow({ bill: b, today, first, onPress, onPay }: { bill: Bill; today:
       <View style={styles.flex}>
         <Text style={styles.billName} numberOfLines={1}>{b.name}</Text>
         <Text style={[shared.rowSub, overdue && styles.overdue, soon && styles.soon]} numberOfLines={1}>
-          {b.active ? dueLine(b.nextDue, today) : 'Paused'}
+          {b.active ? dueLine(b.nextDue, today) : tr('Paused')}
         </Text>
       </View>
       <View style={styles.right}>
@@ -250,8 +250,8 @@ function BillRow({ bill: b, today, first, onPress, onPay }: { bill: Bill; today:
         <Text style={shared.rowSub}>/{freqInfo(b.freq).short}</Text>
       </View>
       {b.active ? (
-        <Pressable style={[styles.payBtn, overdue && { backgroundColor: colors.expense }]} onPress={onPay} accessibilityRole="button" accessibilityLabel={`Pay ${b.name}`} hitSlop={6}>
-          <Text style={styles.payText}>Pay</Text>
+        <Pressable style={[styles.payBtn, overdue && { backgroundColor: colors.expense }]} onPress={onPay} accessibilityRole="button" accessibilityLabel={tr('Pay {name}', { name: b.name })} hitSlop={6}>
+          <Text style={styles.payText}>{tr('Pay')}</Text>
         </Pressable>
       ) : null}
     </Pressable>
@@ -274,10 +274,10 @@ function BillDetail(props: {
 
       <View style={[styles.detailHero, { backgroundColor: tint(look.color, 0.12) }]}>
         <IconBubble name={look.icon} color={look.color} size={52} round />
-        <Text style={styles.detailAmt}>{b.variable ? 'About ' : ''}{rupees(b.amountPaise)}</Text>
-        <Text style={styles.detailSub}>{freqInfo(b.freq).label} · {b.kind === 'subscription' ? 'Subscription' : 'Bill'}</Text>
+        <Text style={styles.detailAmt}>{b.variable ? tr('About ') : ''}{rupees(b.amountPaise)}</Text>
+        <Text style={styles.detailSub}>{freqInfo(b.freq).label} · {b.kind === 'subscription' ? tr('Subscription') : tr('Bill')}</Text>
         <View style={[styles.duePill, { backgroundColor: overdue ? colors.expense : b.active ? look.color : colors.muted }]}>
-          <Text style={styles.duePillText}>{b.active ? dueLine(b.nextDue, today) : 'Paused'}</Text>
+          <Text style={styles.duePillText}>{b.active ? dueLine(b.nextDue, today) : tr('Paused')}</Text>
         </View>
       </View>
 
@@ -285,61 +285,61 @@ function BillDetail(props: {
         <View style={styles.actionRow}>
           <Pressable style={[styles.bigBtn, { backgroundColor: colors.accentFill }]} onPress={props.onPay} accessibilityRole="button">
             <Ionicons name="checkmark-circle" size={20} color="#ffffff" />
-            <Text style={styles.bigBtnText}>Mark paid</Text>
+            <Text style={styles.bigBtnText}>{tr('Mark paid')}</Text>
           </Pressable>
           <Pressable style={[styles.bigBtn, styles.bigBtnGhost]} onPress={props.onSkip} accessibilityRole="button">
             <Ionicons name="play-skip-forward" size={18} color={colors.accent} />
-            <Text style={[styles.bigBtnText, { color: colors.accent }]}>Skip once</Text>
+            <Text style={[styles.bigBtnText, { color: colors.accent }]}>{tr('Skip once')}</Text>
           </Pressable>
         </View>
       ) : null}
 
       <Panel>
-        <Info icon="calendar-number-outline" label="Yearly cost" value={rupees(perYearPaise(b.amountPaise, b.freq))} />
-        <Info icon="pricetag-outline" label="Category" value={b.categoryName ?? 'Bills'} />
-        <Info icon="wallet-outline" label="Paid from" value={b.accountName ?? 'First account'} />
-        <Info icon="notifications-outline" label="Reminder" value={REMIND.find((r) => r.v === b.remindDays)?.label.replace(/^(\d) days$/, '$1 days before') ?? `${b.remindDays} days before`} />
-        {b.note ? <Info icon="document-text-outline" label="Note" value={b.note} /> : null}
+        <Info icon="calendar-number-outline" label={tr('Yearly cost')} value={rupees(perYearPaise(b.amountPaise, b.freq))} />
+        <Info icon="pricetag-outline" label={tr('Category')} value={b.categoryName ?? 'Bills'} />
+        <Info icon="wallet-outline" label={tr('Paid from')} value={b.accountName ?? 'First account'} />
+        <Info icon="notifications-outline" label={tr('Reminder')} value={REMIND.find((r) => r.v === b.remindDays)?.label.replace(/^(\d) days$/, '$1 days before') ?? `${b.remindDays} days before`} />
+        {b.note ? <Info icon="document-text-outline" label={tr('Note')} value={b.note} /> : null}
         <View style={styles.linkRow}>
           <Pressable style={styles.chipBtn} onPress={props.onEdit} accessibilityRole="button">
             <Ionicons name="create-outline" size={16} color={colors.accent} />
-            <Text style={styles.link}>Edit</Text>
+            <Text style={styles.link}>{tr('Edit')}</Text>
           </Pressable>
           <Pressable style={styles.chipBtn} onPress={props.onToggle} accessibilityRole="button">
             <Ionicons name={b.active ? 'pause-outline' : 'play-outline'} size={16} color={colors.accent} />
-            <Text style={styles.link}>{b.active ? 'Pause' : 'Resume'}</Text>
+            <Text style={styles.link}>{b.active ? tr('Pause') : tr('Resume')}</Text>
           </Pressable>
           <Pressable style={[styles.chipBtn, styles.chipDanger]} onPress={props.onDelete} accessibilityRole="button">
             <Ionicons name="trash-outline" size={16} color={colors.expense} />
-            <Text style={styles.danger}>Delete</Text>
+            <Text style={styles.danger}>{tr('Delete')}</Text>
           </Pressable>
         </View>
       </Panel>
 
       <Panel>
-        <SectionHeader icon="time-outline" color={colors.accent} title="History" right={paidTotal ? `${rupees(paidTotal)} paid` : undefined} />
-        {history.length === 0 ? <Text style={shared.rowSub}>Nothing paid yet.</Text> : null}
+        <SectionHeader icon="time-outline" color={colors.accent} title={tr('History')} right={paidTotal ? tr('{paidTotal} paid', { paidTotal: rupees(paidTotal) }) : undefined} />
+        {history.length === 0 ? <Text style={shared.rowSub}>{tr('Nothing paid yet.')}</Text> : null}
         {history.map((p, i) => (
           <View key={p.id} style={[styles.histRow, i > 0 && styles.rowLine]}>
             <Ionicons name={p.skipped ? 'play-skip-forward-circle-outline' : 'checkmark-circle'} size={22} color={p.skipped ? colors.muted : colors.income} />
             <View style={styles.flex}>
-              <Text style={shared.rowName}>{p.skipped ? 'Skipped' : `Paid ${shortDate(p.paidOn ?? p.dueDate)}`}</Text>
-              <Text style={shared.rowSub}>Due {shortDate(p.dueDate)}{!p.skipped && p.txnId === null ? ' · no entry' : ''}</Text>
+              <Text style={shared.rowName}>{p.skipped ? tr('Skipped') : tr('Paid {shortDate}', { shortDate: shortDate(p.paidOn ?? p.dueDate) })}</Text>
+              <Text style={shared.rowSub}>{tr('Due {shortDate}{v}', { shortDate: shortDate(p.dueDate), v: !p.skipped && p.txnId === null ? tr(' · no entry') : '' })}</Text>
             </View>
             {!p.skipped ? <Text style={shared.rowAmt}>{rupees(p.amountPaise)}</Text> : null}
             {i === 0 ? (
               <Pressable
                 onPress={() =>
                   confirmDelete(
-                    p.skipped ? 'Undo this skip?' : 'Undo this payment?',
-                    p.skipped || p.txnId === null ? `The due date goes back to ${shortDate(p.dueDate)}.` : `Its expense entry is deleted and the due date goes back to ${shortDate(p.dueDate)}.`,
+                    p.skipped ? tr('Undo this skip?') : tr('Undo this payment?'),
+                    p.skipped || p.txnId === null ? tr('The due date goes back to {shortDate}.', { shortDate: shortDate(p.dueDate) }) : tr('Its expense entry is deleted and the due date goes back to {shortDate}.', { shortDate: shortDate(p.dueDate) }),
                     () => props.onUndo(p),
                     undefined,
                     'Undo',
                   )
                 }
                 hitSlop={8}
-                accessibilityLabel="Undo the latest"
+                accessibilityLabel={tr('Undo the latest')}
               >
                 <Ionicons name="arrow-undo-outline" size={20} color={colors.muted} />
               </Pressable>
@@ -374,35 +374,35 @@ function PaySheet({ bill: b, onClose, onPay }: {
   const look = billLook(b.name, b.kind);
   const submit = () => {
     const p = parseToPaise(amount);
-    if (p === null || p <= 0) return Alert.alert('Check the amount', 'Enter the amount you paid.');
+    if (p === null || p <= 0) return Alert.alert(tr('Check the amount'), tr('Enter the amount you paid.'));
     onPay(b, p, date, acc, addEntry);
   };
   return (
     <Modal visible transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable style={styles.backdrop} onPress={onClose} accessibilityLabel="Close" />
+      <Pressable style={styles.backdrop} onPress={onClose} accessibilityLabel={tr('Close')} />
       <View style={styles.sheet}>
         <View style={styles.grabber} />
         <View style={styles.sheetHead}>
           <IconBubble name={look.icon} color={look.color} size={40} />
           <View style={styles.flex}>
-            <Text style={styles.sheetTitle}>Pay {b.name}</Text>
-            <Text style={shared.rowSub}>Due {shortDate(b.nextDue)}{b.variable ? ' · enter this time\'s amount' : ''}</Text>
+            <Text style={styles.sheetTitle}>{tr('Pay {name}', { name: b.name })}</Text>
+            <Text style={shared.rowSub}>{tr('Due {shortDate}{v}', { shortDate: shortDate(b.nextDue), v: b.variable ? tr(' · enter this time\'s amount') : '' })}</Text>
           </View>
         </View>
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.sheetBody}>
-          <Text style={styles.label}>Amount paid (₹)</Text>
+          <Text style={styles.label}>{tr('Amount paid (₹)')}</Text>
           <AmountInput value={amount} onChangeText={setAmount} />
-          <Text style={styles.label}>Paid on</Text>
+          <Text style={styles.label}>{tr('Paid on')}</Text>
           <DateField value={date} onChange={setDate} chips />
-          <Text style={styles.label}>Paid from</Text>
+          <Text style={styles.label}>{tr('Paid from')}</Text>
           <View style={styles.chips}>
             {accounts.map((a) => <Chip key={a.id} label={a.name} selected={acc === a.id} onPress={() => setAcc(a.id)} />)}
           </View>
           <View style={styles.switchRow}>
-            <Text style={[shared.rowName, styles.flex]}>Add it to Entries as an expense</Text>
+            <Text style={[shared.rowName, styles.flex]}>{tr('Add it to Entries as an expense')}</Text>
             <Switch value={addEntry} onValueChange={setAddEntry} />
           </View>
-          <Button title={`Mark paid · ${rupees(parseToPaise(amount) ?? 0)}`} onPress={submit} />
+          <Button title={tr('Mark paid · {rupees}', { rupees: rupees(parseToPaise(amount) ?? 0) })} onPress={submit} />
         </ScrollView>
       </View>
     </Modal>
@@ -439,15 +439,15 @@ function BillForm({ bill, onCancel, onSaved }: { bill: Bill | null; onCancel: ()
 
   const save = () => {
     const paise = amount.trim() === '' ? 0 : parseToPaise(amount);
-    if (paise === null) return Alert.alert('Check the amount', 'Enter a number such as 199.');
+    if (paise === null) return Alert.alert(tr('Check the amount'), tr('Enter a number such as 199.'));
     const input: BillInput = { name, kind, amountPaise: paise, variable, freq, nextDue: due, categoryId: cat, accountId: acc, remindDays: remind, note };
     if (bill) {
       const err = updateBill(bill.id, input);
-      if (err) return Alert.alert('Cannot save', err);
+      if (err) return Alert.alert(tr('Cannot save'), err);
       return onSaved(bill.id);
     }
     const r = addBill(input);
-    if (typeof r === 'string') return Alert.alert('Cannot save', r);
+    if (typeof r === 'string') return Alert.alert(tr('Cannot save'), r);
     onSaved(r);
   };
 
@@ -455,11 +455,11 @@ function BillForm({ bill, onCancel, onSaved }: { bill: Bill | null; onCancel: ()
   const paise = parseToPaise(amount) ?? 0;
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.formContent} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
-      <BackHeader title={bill ? 'Edit' : 'Add a bill or subscription'} onBack={onCancel} />
+      <BackHeader title={bill ? tr('Edit') : tr('Add a bill or subscription')} onBack={onCancel} />
 
       {!bill ? (
         <>
-          <Text style={styles.label}>Quick pick</Text>
+          <Text style={styles.label}>{tr('Quick pick')}</Text>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.presetRow}>
             {PRESETS.map((p) => {
               const l = billLook(p.name, p.kind);
@@ -477,53 +477,53 @@ function BillForm({ bill, onCancel, onSaved }: { bill: Bill | null; onCancel: ()
       <View style={styles.segment}>
         {(['subscription', 'bill'] as const).map((k) => (
           <Pressable key={k} style={[styles.segBtn, kind === k && styles.segOn]} onPress={() => pickKind(k)} accessibilityRole="button" accessibilityState={{ selected: kind === k }}>
-            <Text style={[styles.segText, kind === k && styles.segTextOn]}>{k === 'subscription' ? 'Subscription' : 'Bill'}</Text>
+            <Text style={[styles.segText, kind === k && styles.segTextOn]}>{k === 'subscription' ? tr('Subscription') : tr('Bill')}</Text>
           </Pressable>
         ))}
       </View>
 
-      <Text style={styles.label}>Name</Text>
+      <Text style={styles.label}>{tr('Name')}</Text>
       <View style={styles.nameRow}>
         <IconBubble name={look.icon} color={look.color} size={44} />
-        <TextInput style={[styles.input, styles.flex]} value={name} onChangeText={setName} placeholder={kind === 'subscription' ? 'e.g. Netflix' : 'e.g. Electricity'} placeholderTextColor={colors.muted} />
+        <TextInput style={[styles.input, styles.flex]} value={name} onChangeText={setName} placeholder={kind === 'subscription' ? tr('e.g. Netflix') : tr('e.g. Electricity')} placeholderTextColor={colors.muted} />
       </View>
 
-      <Text style={styles.label}>{variable ? 'Usual amount (₹, a guess is fine)' : 'Amount (₹)'}</Text>
+      <Text style={styles.label}>{variable ? tr('Usual amount (₹, a guess is fine)') : tr('Amount (₹)')}</Text>
       <AmountInput value={amount} onChangeText={setAmount} />
       <View style={styles.switchRow}>
         <View style={styles.flex}>
-          <Text style={shared.rowName}>The amount changes each time</Text>
-          <Text style={shared.rowSub}>For electricity, water and the like. You type the real amount when you pay.</Text>
+          <Text style={shared.rowName}>{tr('The amount changes each time')}</Text>
+          <Text style={shared.rowSub}>{tr('For electricity, water and the like. You type the real amount when you pay.')}</Text>
         </View>
         <Switch value={variable} onValueChange={setVariable} />
       </View>
 
-      <Text style={styles.label}>How often</Text>
+      <Text style={styles.label}>{tr('How often')}</Text>
       <View style={styles.chips}>
         {FREQS.map((f) => <Chip key={f.key} label={f.label} selected={freq === f.key} onPress={() => setFreq(f.key)} />)}
       </View>
-      {paise > 0 ? <Text style={styles.costLine}>{rupees(perMonthPaise(paise, freq))} a month · {rupees(perYearPaise(paise, freq))} a year</Text> : null}
+      {paise > 0 ? <Text style={styles.costLine}>{tr('{rupees} a month · {rupees2} a year', { rupees: rupees(perMonthPaise(paise, freq)), rupees2: rupees(perYearPaise(paise, freq)) })}</Text> : null}
 
-      <Text style={styles.label}>{bill ? 'Next due date' : 'Next due date'}</Text>
+      <Text style={styles.label}>{bill ? tr('Next due date') : tr('Next due date')}</Text>
       <DateField value={due} onChange={setDue} />
 
-      <Text style={styles.label}>Remind me</Text>
+      <Text style={styles.label}>{tr('Remind me')}</Text>
       <View style={styles.chips}>
         {REMIND.map((r) => <Chip key={r.v} label={r.label} selected={remind === r.v} onPress={() => setRemind(r.v)} />)}
       </View>
 
-      <Text style={styles.label}>Category for the expense</Text>
+      <Text style={styles.label}>{tr('Category for the expense')}</Text>
       <CategoryPicker categories={cats} value={cat} onChange={(id) => { setCat(id); setCatTouched(true); }} />
 
-      <Text style={styles.label}>Usually paid from</Text>
+      <Text style={styles.label}>{tr('Usually paid from')}</Text>
       <View style={styles.chips}>
         {accounts.map((a) => <Chip key={a.id} label={a.name} selected={acc === a.id} onPress={() => setAcc(a.id)} />)}
       </View>
 
-      <Text style={styles.label}>Note (optional)</Text>
-      <TextInput style={styles.input} value={note} onChangeText={setNote} placeholder="e.g. Consumer no. 0123" placeholderTextColor={colors.muted} />
+      <Text style={styles.label}>{tr('Note (optional)')}</Text>
+      <TextInput style={styles.input} value={note} onChangeText={setNote} placeholder={tr('e.g. Consumer no. 0123')} placeholderTextColor={colors.muted} />
 
-      <Button title="Save" onPress={save} />
+      <Button title={tr('Save')} onPress={save} />
     </ScrollView>
   );
 }

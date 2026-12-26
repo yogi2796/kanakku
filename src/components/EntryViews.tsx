@@ -2,10 +2,11 @@ import React, { useMemo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Txn } from '../db';
-import { compactRupees, dayLabel, monthShort, rupees, weekdayShort } from '../format';
+import { compactRupees, dayLabel, monthShort, rupees, weekdayInitials, weekdayShort } from '../format';
 import { colors, radius, tint } from '../theme';
 import { LetterBubble } from './Display';
 import SwipeRow from './SwipeRow';
+import { tr } from '../i18n';
 
 export interface DayGroup { date: string; items: Txn[]; incomePaise: number; spentPaise: number }
 
@@ -37,12 +38,18 @@ export function EntryRow(props: { t: Txn; onPress: () => void; onLongPress: () =
       onPress={props.onPress}
       onLongPress={props.onLongPress}
       accessibilityRole="button"
-      accessibilityLabel={`${t.categoryName}, ${t.kind === 'income' ? 'income' : 'expense'} ${rupees(t.amountPaise)}. Tap to edit.`}
+      accessibilityLabel={tr('{categoryName}, {v} {amountPaise}. Tap to edit.', { categoryName: t.categoryName, v: t.kind === 'income' ? 'income' : 'expense', amountPaise: rupees(t.amountPaise) })}
     >
       <LetterBubble name={t.categoryName} size={compact ? 32 : 38} />
       <View style={styles.left}>
         <Text style={[styles.cat, compact && styles.catCompact]} numberOfLines={1}>{t.categoryName}</Text>
-        {meta ? <Text style={styles.meta} numberOfLines={1}>{meta}</Text> : null}
+        {meta || t.hasReceipt ? (
+          <Text style={styles.meta} numberOfLines={1}>
+            {t.hasReceipt ? <Ionicons name="camera" size={12} color={colors.muted} /> : null}
+            {t.hasReceipt && meta ? ' ' : ''}
+            {meta}
+          </Text>
+        ) : null}
       </View>
       <Text style={[styles.amt, compact && styles.amtCompact, { color: t.kind === 'income' ? colors.income : colors.text }]}>
         {t.kind === 'income' ? '+' : '-'}
@@ -51,7 +58,7 @@ export function EntryRow(props: { t: Txn; onPress: () => void; onLongPress: () =
     </Pressable>
   );
   return props.onDelete ? (
-    <SwipeRow onDelete={props.onDelete} confirmTitle={`Delete ${t.categoryName}, ${rupees(t.amountPaise)}?`}>{row}</SwipeRow>
+    <SwipeRow onDelete={props.onDelete} confirmTitle={tr('Delete {categoryName}, {amountPaise}?', { categoryName: t.categoryName, amountPaise: rupees(t.amountPaise) })}>{row}</SwipeRow>
   ) : row;
 }
 
@@ -118,7 +125,7 @@ export function Timeline(props: { days: DayGroup[]; today: string; onEdit: (t: T
 }
 
 // ---------- Calendar: a month grid; pick a day to see its entries ----------
-const WEEK = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
+const WEEK = weekdayInitials();
 
 export function CalendarView(props: {
   month: string; // YYYY-MM
@@ -194,9 +201,9 @@ export function CalendarView(props: {
         ))}
         <View style={styles.legend}>
           <View style={[styles.legendSwatch, { backgroundColor: tint(colors.expense, 0.3) }]} />
-          <Text style={styles.legendText}>Darker = more spent</Text>
+          <Text style={styles.legendText}>{tr('Darker = more spent')}</Text>
           <View style={[styles.incomeDot, styles.legendDot]} />
-          <Text style={styles.legendText}>Income that day</Text>
+          <Text style={styles.legendText}>{tr('Income that day')}</Text>
         </View>
       </View>
 
@@ -205,7 +212,7 @@ export function CalendarView(props: {
           <View style={styles.flex}>
             <Text style={styles.dayTitle}>{dayLabel(selected, today)}</Text>
             <Text style={styles.meta}>
-              {day ? `${day.items.length} ${day.items.length === 1 ? 'entry' : 'entries'}` : 'No entries on this day'}
+              {day ? `${day.items.length} ${day.items.length === 1 ? 'entry' : 'entries'}` : tr('No entries on this day')}
             </Text>
           </View>
           {day ? <Totals income={day.incomePaise} spent={day.spentPaise} /> : null}
@@ -219,7 +226,7 @@ export function CalendarView(props: {
         ) : (
           <View style={styles.emptyDay}>
             <Ionicons name="calendar-clear-outline" size={28} color={colors.muted} />
-            <Text style={styles.meta}>Pick another day, or tap + to add an entry.</Text>
+            <Text style={styles.meta}>{tr('Pick another day, or tap + to add an entry.')}</Text>
           </View>
         )}
       </View>

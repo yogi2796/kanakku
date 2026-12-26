@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { ForecastDay } from '../forecast';
 import { rupees, weekdayShort, monthShort } from '../format';
 import { colors, tint } from '../theme';
+import { tr } from '../i18n';
 
 // Expected balance at the end of each day: one thin bar per day from a zero line, red below zero.
 // Tap a bar to read its day and amount. `compact` drops the labels and taps for the Home card.
@@ -23,10 +24,10 @@ export default function BalanceChart({ days, today, height = 140, compact }: { d
     <View style={styles.wrap}>
       {!compact ? (
         <View style={styles.readout} accessibilityLiveRegion="polite">
-          <Text style={styles.readDate}>{picked === null ? 'Lowest point' : label(days[sel].date)}</Text>
+          <Text style={styles.readDate}>{picked === null ? tr('Lowest point') : label(days[sel].date)}</Text>
           <Text style={[styles.readAmt, days[sel].balancePaise < 0 && { color: colors.expense }]}>
             {rupees(days[sel].balancePaise)}
-            {picked === null ? <Text style={styles.readDate}>{`  on ${label(days[sel].date)}`}</Text> : null}
+            {picked === null ? <Text style={styles.readDate}>{tr('  on {label}', { label: label(days[sel].date) })}</Text> : null}
           </Text>
         </View>
       ) : null}
@@ -59,7 +60,7 @@ export default function BalanceChart({ days, today, height = 140, compact }: { d
       </View>
       {!compact ? (
         <View style={styles.axis}>
-          <Text style={styles.axisText}>Today</Text>
+          <Text style={styles.axisText}>{tr('Today')}</Text>
           {days.length > 6 ? <Text style={styles.axisText}>{label(days[Math.floor(days.length / 2)].date)}</Text> : null}
           <Text style={styles.axisText}>{label(days[days.length - 1].date)}</Text>
         </View>

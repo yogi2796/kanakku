@@ -5,6 +5,7 @@ import { Button } from '../components/ui';
 import { exportAll } from '../db';
 import { listSafetyCopies, shareFile, shareJson } from '../safety';
 import { colors, radius } from '../theme';
+import { tr } from '../i18n';
 
 // Shown instead of a blank screen when the app cannot start or a screen crashes.
 export default function FatalScreen(props: { title: string; reassurance: string; error: Error; onRetry?: () => void }) {
@@ -15,9 +16,9 @@ export default function FatalScreen(props: { title: string; reassurance: string;
     setBusy(true);
     try {
       const ok = await shareJson(`Kanakku-rescue-${new Date().toISOString().slice(0, 10)}.json`, exportAll());
-      if (!ok) Alert.alert('Cannot share', 'Sharing is not available on this device.');
+      if (!ok) Alert.alert(tr('Cannot share'), tr('Sharing is not available on this device.'));
     } catch {
-      Alert.alert('Could not read your data', copies.length > 0 ? 'Use "Share the latest safety copy" instead.' : 'The data could not be exported.');
+      Alert.alert(tr('Could not read your data'), copies.length > 0 ? tr('Use "Share the latest safety copy" instead.') : tr('The data could not be exported.'));
     } finally {
       setBusy(false);
     }
@@ -28,12 +29,12 @@ export default function FatalScreen(props: { title: string; reassurance: string;
       <Ionicons name="warning-outline" size={52} color={colors.expense} />
       <Text style={styles.title}>{props.title}</Text>
       <Text style={styles.text}>{props.reassurance}</Text>
-      {props.onRetry ? <Button title="Try again" onPress={props.onRetry} /> : null}
-      <Button title="Share a copy of my data" variant="secondary" onPress={() => void shareData()} disabled={busy} />
+      {props.onRetry ? <Button title={tr('Try again')} onPress={props.onRetry} /> : null}
+      <Button title={tr('Share a copy of my data')} variant="secondary" onPress={() => void shareData()} disabled={busy} />
       {copies.length > 0 ? (
-        <Button title="Share the latest safety copy" variant="secondary" onPress={() => void shareFile(copies[0].uri)} disabled={busy} />
+        <Button title={tr('Share the latest safety copy')} variant="secondary" onPress={() => void shareFile(copies[0].uri)} disabled={busy} />
       ) : null}
-      <Text style={styles.detailLabel}>What went wrong (send this to whoever helps you):</Text>
+      <Text style={styles.detailLabel}>{tr('What went wrong (send this to whoever helps you):')}</Text>
       <Text selectable style={styles.detail}>{`${props.error.name}: ${props.error.message}`}</Text>
     </ScrollView>
   );

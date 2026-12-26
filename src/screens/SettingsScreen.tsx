@@ -8,6 +8,7 @@ import BackupScreen from './BackupScreen';
 import AboutScreen from './AboutScreen';
 import AppearanceScreen from './AppearanceScreen';
 import ExportScreen from './ExportScreen';
+import ImportScreen from './ImportScreen';
 import BudgetsScreen from './BudgetsScreen';
 import BillsScreen from './BillsScreen';
 import CategoriesScreen from './CategoriesScreen';
@@ -16,35 +17,37 @@ import RecurringScreen from './RecurringScreen';
 import RemindersScreen from './RemindersScreen';
 import SecurityScreen from './SecurityScreen';
 import PrivacyScreen from './PrivacyScreen';
+import { tr } from '../i18n';
 
-type View_ = 'bills' | 'categories' | 'accounts' | 'recurring' | 'budgets' | 'goals' | 'reminders' | 'backup' | 'export' | 'security' | 'privacy' | 'about' | 'appearance';
+type View_ = 'bills' | 'categories' | 'accounts' | 'recurring' | 'budgets' | 'goals' | 'reminders' | 'backup' | 'export' | 'import' | 'security' | 'privacy' | 'about' | 'appearance';
 type IconName = React.ComponentProps<typeof Ionicons>['name'];
 
 const GROUPS: { title: string; items: { view: View_; title: string; detail: string; icon: IconName; color: string }[] }[] = [
   {
-    title: 'Money',
+    title: tr('Money'),
     items: [
-      { view: 'bills', title: 'Bills and subscriptions', detail: 'Due dates, reminders and what they cost a year', icon: 'receipt', color: '#ef4444' },
-      { view: 'budgets', title: 'Budgets', detail: 'Monthly limit for each category', icon: 'speedometer', color: '#14b8a6' },
-      { view: 'goals', title: 'Savings goals', detail: 'Save by a month, with a monthly plan', icon: 'flag', color: '#f59e0b' },
-      { view: 'recurring', title: 'Recurring items', detail: 'Rent, salary and EMIs added automatically', icon: 'repeat', color: '#8b5cf6' },
-      { view: 'accounts', title: 'Account balances', detail: 'Balance per account and transfers between them', icon: 'wallet', color: '#3b6cf6' },
+      { view: 'bills', title: tr('Bills and subscriptions'), detail: tr('Due dates, reminders and what they cost a year'), icon: 'receipt', color: '#ef4444' },
+      { view: 'budgets', title: tr('Budgets'), detail: tr('Monthly limit for each category'), icon: 'speedometer', color: '#14b8a6' },
+      { view: 'goals', title: tr('Savings goals'), detail: tr('Save by a month, with a monthly plan'), icon: 'flag', color: '#f59e0b' },
+      { view: 'recurring', title: tr('Recurring items'), detail: tr('Rent, salary and EMIs added automatically'), icon: 'repeat', color: '#8b5cf6' },
+      { view: 'accounts', title: tr('Account balances'), detail: tr('Balance per account and transfers between them'), icon: 'wallet', color: '#3b6cf6' },
     ],
   },
   {
-    title: 'Set up',
-    items: [{ view: 'categories', title: 'Categories and accounts', detail: 'Add, rename or delete', icon: 'pricetags', color: '#ec4899' }],
+    title: tr('Set up'),
+    items: [{ view: 'categories', title: tr('Categories and accounts'), detail: tr('Add, rename or delete'), icon: 'pricetags', color: '#ec4899' }],
   },
   {
-    title: 'App',
+    title: tr('App'),
     items: [
-      { view: 'appearance', title: 'Appearance', detail: 'Main colour, light or dark', icon: 'color-palette', color: '#a855f7' },
-      { view: 'reminders', title: 'Reminders', detail: 'Daily, bill, debt and backup notifications', icon: 'notifications', color: '#f97316' },
-      { view: 'backup', title: 'Backup and restore', detail: 'Save your data outside the phone', icon: 'cloud-upload', color: '#0ea5e9' },
-      { view: 'export', title: 'Export to Excel (CSV)', detail: 'Entries and debts as a spreadsheet file', icon: 'document-text', color: '#16a34a' },
-      { view: 'security', title: 'PIN lock', detail: 'PIN and fingerprint unlock', icon: 'lock-closed', color: '#64748b' },
-      { view: 'privacy', title: 'Privacy and your data', detail: 'What is stored, and delete all data', icon: 'shield-checkmark', color: '#6366f1' },
-      { view: 'about', title: 'About and updates', detail: 'Version and app updates', icon: 'information-circle', color: '#3b6cf6' },
+      { view: 'appearance', title: tr('Appearance'), detail: tr('Language (English, தமிழ்), main colour, light or dark'), icon: 'color-palette', color: '#a855f7' },
+      { view: 'reminders', title: tr('Reminders'), detail: tr('Daily, bill, debt and backup notifications'), icon: 'notifications', color: '#f97316' },
+      { view: 'backup', title: tr('Backup and restore'), detail: tr('Save your data outside the phone'), icon: 'cloud-upload', color: '#0ea5e9' },
+      { view: 'import', title: tr('Import bank statement'), detail: tr('Bring in entries from a CSV file from net banking'), icon: 'download', color: '#0d9488' },
+      { view: 'export', title: tr('Export to Excel (CSV)'), detail: tr('Entries and debts as a spreadsheet file'), icon: 'document-text', color: '#16a34a' },
+      { view: 'security', title: tr('PIN lock'), detail: tr('PIN and fingerprint unlock'), icon: 'lock-closed', color: '#64748b' },
+      { view: 'privacy', title: tr('Privacy and your data'), detail: tr('What is stored, and delete all data'), icon: 'shield-checkmark', color: '#6366f1' },
+      { view: 'about', title: tr('About and updates'), detail: tr('Version and app updates'), icon: 'information-circle', color: '#3b6cf6' },
     ],
   },
 ];
@@ -83,6 +86,7 @@ export default function SettingsScreen() {
       case 'reminders': return <RemindersScreen onBack={back} />;
       case 'backup': return <BackupScreen onBack={back} />;
       case 'export': return <ExportScreen onBack={back} />;
+      case 'import': return <ImportScreen onBack={back} />;
       case 'about': return <AboutScreen onBack={back} />;
       case 'appearance': return <AppearanceScreen onBack={back} />;
       case 'security': return <SecurityScreen onBack={back} />;
@@ -93,10 +97,10 @@ export default function SettingsScreen() {
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
       <View style={styles.appCard}>
-        <Image source={require('../../assets/splash-icon.png')} style={styles.appIcon} accessibilityLabel="Kanakku logo" />
+        <Image source={require('../../assets/splash-icon.png')} style={styles.appIcon} accessibilityLabel={tr('Kanakku logo')} />
         <View style={styles.menuText}>
-          <Text style={styles.appName}>Kanakku</Text>
-          <Text style={styles.appSub}>Your money, kept on this phone</Text>
+          <Text style={styles.appName}>{tr('Kanakku')}</Text>
+          <Text style={styles.appSub}>{tr('Your money, kept on this phone')}</Text>
         </View>
       </View>
 

@@ -7,6 +7,7 @@ import BackHeader from '../components/BackHeader';
 import BalanceChart from '../components/BalanceChart';
 import { IconBubble, Panel, SectionHeader, shared } from '../components/Display';
 import { colors, radius, tint } from '../theme';
+import { tr } from '../i18n';
 
 type IconName = React.ComponentProps<typeof Ionicons>['name'];
 const SOURCE: Record<FlowItem['source'], { icon: IconName; word: string }> = {
@@ -22,11 +23,11 @@ const dm = (iso: string) => `${Number(iso.slice(8, 10))} ${monthShort(iso)}`;
 export function ForecastCard({ f, today, onPress }: { f: Forecast; today: string; onPress: () => void }) {
   const short = f.freePaise < 0;
   return (
-    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={`Free to spend this month ${rupees(f.freePaise)}. Open the forecast.`}>
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={tr('Free to spend this month {freePaise}. Open the forecast.', { freePaise: rupees(f.freePaise) })}>
       <Panel accent={short ? colors.expense : colors.income}>
         <View style={shared.spread}>
           <View style={styles.flex}>
-            <Text style={styles.cardLabel}>{short ? 'Short this month' : 'Free to spend this month'}</Text>
+            <Text style={styles.cardLabel}>{short ? tr('Short this month') : tr('Free to spend this month')}</Text>
             <Text style={[styles.cardAmt, { color: short ? colors.expense : colors.text }]} numberOfLines={1} adjustsFontSizeToFit>
               {rupees(short ? -f.freePaise : f.freePaise)}
             </Text>
@@ -36,10 +37,10 @@ export function ForecastCard({ f, today, onPress }: { f: Forecast; today: string
         <BalanceChart days={f.days} today={today} height={44} compact />
         <Text style={[styles.cardSub, short && styles.warnText]}>
           {short
-            ? `Planned payments and budgets are more than your money${f.shortOn ? `; it may run out around ${dm(f.shortOn)}` : ''}.`
+            ? tr('Planned payments and budgets are more than your money{v}.', { v: f.shortOn ? tr('; it may run out around {dm}', { dm: dm(f.shortOn) }) : '' })
             : f.shortOn
-              ? `About ${rupees(f.perDayPaise)} a day, but money is tight around ${dm(f.shortOn)}.`
-              : `About ${rupees(f.perDayPaise)} a day for the ${f.daysLeft} ${f.daysLeft === 1 ? 'day' : 'days'} left, after bills, EMIs, goals and budgets.`}
+              ? tr('About {perDayPaise} a day, but money is tight around {dm}.', { perDayPaise: rupees(f.perDayPaise), dm: dm(f.shortOn) })
+              : tr('About {perDayPaise} a day for the {daysLeft} {v} left, after bills, EMIs, goals and budgets.', { perDayPaise: rupees(f.perDayPaise), daysLeft: f.daysLeft, v: f.daysLeft === 1 ? 'day' : 'days' })}
         </Text>
       </Panel>
     </Pressable>
@@ -49,29 +50,29 @@ export function ForecastCard({ f, today, onPress }: { f: Forecast; today: string
 export default function ForecastScreen({ f, today, onBack, onSetBalances }: { f: Forecast; today: string; onBack: () => void; onSetBalances: () => void }) {
   const short = f.freePaise < 0;
   const rows: { label: string; sub: string; paise: number; sign: 1 | -1; icon: IconName; color: string }[] = [
-    { label: 'Money now', sub: f.basis === 'accounts' ? 'All account balances' : "This month's income less spending", paise: f.startPaise, sign: 1, icon: 'wallet-outline', color: colors.accent },
-    { label: 'Income still coming', sub: 'Recurring income, and lent money due back', paise: f.incomeLeftPaise, sign: 1, icon: 'arrow-down', color: colors.income },
-    { label: 'Bills and subscriptions', sub: 'Due before the month ends', paise: f.billsPaise, sign: -1, icon: 'receipt-outline', color: colors.expense },
-    { label: 'EMIs and card bills', sub: 'Unpaid debt payments, overdue included', paise: f.debtsPaise, sign: -1, icon: 'trending-down', color: colors.expense },
-    { label: 'Recurring payments', sub: 'Rent and other items still to be added', paise: f.recurringOutPaise, sign: -1, icon: 'repeat', color: colors.expense },
+    { label: tr('Money now'), sub: f.basis === 'accounts' ? tr('All account balances') : tr('This month\'s income less spending'), paise: f.startPaise, sign: 1, icon: 'wallet-outline', color: colors.accent },
+    { label: tr('Income still coming'), sub: tr('Recurring income, and lent money due back'), paise: f.incomeLeftPaise, sign: 1, icon: 'arrow-down', color: colors.income },
+    { label: tr('Bills and subscriptions'), sub: tr('Due before the month ends'), paise: f.billsPaise, sign: -1, icon: 'receipt-outline', color: colors.expense },
+    { label: tr('EMIs and card bills'), sub: tr('Unpaid debt payments, overdue included'), paise: f.debtsPaise, sign: -1, icon: 'trending-down', color: colors.expense },
+    { label: tr('Recurring payments'), sub: tr('Rent and other items still to be added'), paise: f.recurringOutPaise, sign: -1, icon: 'repeat', color: colors.expense },
     // shown only when a goal has a monthly plan
-    ...(f.goalsPaise > 0 ? [{ label: 'Savings goals', sub: 'Still to put aside this month to stay on plan', paise: f.goalsPaise, sign: -1 as const, icon: 'flag-outline' as IconName, color: colors.expense }] : []),
-    { label: 'Budgets still to spend', sub: 'What your budgets allow, less the above', paise: f.budgetLeftPaise, sign: -1, icon: 'speedometer-outline', color: colors.expense },
+    ...(f.goalsPaise > 0 ? [{ label: tr('Savings goals'), sub: tr('Still to put aside this month to stay on plan'), paise: f.goalsPaise, sign: -1 as const, icon: 'flag-outline' as IconName, color: colors.expense }] : []),
+    { label: tr('Budgets still to spend'), sub: tr('What your budgets allow, less the above'), paise: f.budgetLeftPaise, sign: -1, icon: 'speedometer-outline', color: colors.expense },
   ];
   const byDate = new Map<string, FlowItem[]>();
   for (const i of f.items) byDate.set(i.date, [...(byDate.get(i.date) ?? []), i]);
 
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
-      <BackHeader title="Cash-flow forecast" onBack={onBack} />
+      <BackHeader title={tr('Cash-flow forecast')} onBack={onBack} />
 
       <View style={[shared.hero, short && { backgroundColor: colors.expense, shadowColor: colors.expense }]}>
-        <Text style={shared.heroLabel}>{short ? 'Short by the month end' : 'Free to spend by the month end'}</Text>
+        <Text style={shared.heroLabel}>{short ? tr('Short by the month end') : tr('Free to spend by the month end')}</Text>
         <Text style={shared.heroAmount} numberOfLines={1} adjustsFontSizeToFit>{rupees(short ? -f.freePaise : f.freePaise)}</Text>
         <Text style={shared.heroCaption}>
           {short
-            ? 'What is planned to go out is more than you have and expect. Cut a budget, skip a bill or move a payment.'
-            : `About ${rupees(f.perDayPaise)} a day for the ${f.daysLeft} ${f.daysLeft === 1 ? 'day' : 'days'} left in the month.`}
+            ? tr('What is planned to go out is more than you have and expect. Cut a budget, skip a bill or move a payment.')
+            : tr('About {perDayPaise} a day for the {daysLeft} {v} left in the month.', { perDayPaise: rupees(f.perDayPaise), daysLeft: f.daysLeft, v: f.daysLeft === 1 ? 'day' : 'days' })}
         </Text>
       </View>
 
@@ -80,20 +81,19 @@ export default function ForecastScreen({ f, today, onBack, onSetBalances }: { f:
           <View style={shared.listRow}>
             <IconBubble name="warning-outline" color="#d97706" />
             <Text style={[shared.rowName, styles.flex]}>
-              Your balance may go below zero around {dayLabel(f.shortOn, today)}, before later income arrives. Keep some money aside for then.
-            </Text>
+              {tr('Your balance may go below zero around {shortOn}, before later income arrives. Keep some money aside for then.', { shortOn: dayLabel(f.shortOn, today) })}</Text>
           </View>
         </Panel>
       ) : null}
 
       <Panel>
-        <SectionHeader icon="stats-chart-outline" color={colors.accent} title="Balance through the month" />
+        <SectionHeader icon="stats-chart-outline" color={colors.accent} title={tr('Balance through the month')} />
         <BalanceChart days={f.days} today={today} />
-        <Text style={styles.note}>Each bar is the expected balance at the end of that day. Tap a bar to see it. Budget spending is spread evenly over the days.</Text>
+        <Text style={styles.note}>{tr('Each bar is the expected balance at the end of that day. Tap a bar to see it. Budget spending is spread evenly over the days.')}</Text>
       </Panel>
 
       <Panel>
-        <SectionHeader icon="calculator-outline" color={colors.accent} title="How it adds up" />
+        <SectionHeader icon="calculator-outline" color={colors.accent} title={tr('How it adds up')} />
         {rows.map((r) => (
           <View key={r.label} style={[shared.listRow, styles.sumRow]}>
             <IconBubble name={r.icon} color={r.color} size={32} />
@@ -108,7 +108,7 @@ export default function ForecastScreen({ f, today, onBack, onSetBalances }: { f:
           </View>
         ))}
         <View style={[shared.spread, styles.total]}>
-          <Text style={styles.totalLabel}>Free to spend</Text>
+          <Text style={styles.totalLabel}>{tr('Free to spend')}</Text>
           <Text style={[styles.totalAmt, short && { color: colors.expense }]}>{rupees(f.freePaise)}</Text>
         </View>
       </Panel>
@@ -119,9 +119,9 @@ export default function ForecastScreen({ f, today, onBack, onSetBalances }: { f:
             <View style={shared.listRow}>
               <IconBubble name="information-circle-outline" color={colors.accent} />
               <View style={styles.flex}>
-                <Text style={shared.rowName}>Set your account balances for a truer figure</Text>
+                <Text style={shared.rowName}>{tr('Set your account balances for a truer figure')}</Text>
                 <Text style={shared.rowSub}>
-                  {"No opening balances are set, so 'money now' is this month's income less spending. Tap to enter what each account holds."}
+                  {tr('No opening balances are set, so \'money now\' is this month\'s income less spending. Tap to enter what each account holds.')}
                 </Text>
               </View>
               <Ionicons name="chevron-forward" size={18} color={colors.muted} />
@@ -131,8 +131,8 @@ export default function ForecastScreen({ f, today, onBack, onSetBalances }: { f:
       ) : null}
 
       <Panel>
-        <SectionHeader icon="calendar-outline" color={colors.accent} title="Still to come this month" right={f.items.length ? `${f.items.length}` : undefined} />
-        {f.items.length === 0 ? <Text style={shared.rowSub}>Nothing scheduled. Add recurring items, bills or EMIs to see them here.</Text> : null}
+        <SectionHeader icon="calendar-outline" color={colors.accent} title={tr('Still to come this month')} right={f.items.length ? `${f.items.length}` : undefined} />
+        {f.items.length === 0 ? <Text style={shared.rowSub}>{tr('Nothing scheduled. Add recurring items, bills or EMIs to see them here.')}</Text> : null}
         {[...byDate.entries()].map(([date, list]) => (
           <View key={date} style={styles.dayBlock}>
             <Text style={styles.dayHead}>{dayLabel(date, today)}</Text>
@@ -141,7 +141,7 @@ export default function ForecastScreen({ f, today, onBack, onSetBalances }: { f:
                 <IconBubble round name={SOURCE[i.source].icon} color={i.dir === 'in' ? colors.income : colors.expense} size={30} />
                 <View style={styles.flex}>
                   <Text style={shared.rowName} numberOfLines={1}>{i.label}</Text>
-                  <Text style={[shared.rowSub, i.overdue && styles.warnText]}>{i.overdue ? `${SOURCE[i.source].word} · overdue` : SOURCE[i.source].word}</Text>
+                  <Text style={[shared.rowSub, i.overdue && styles.warnText]}>{i.overdue ? tr('{word} · overdue', { word: SOURCE[i.source].word }) : SOURCE[i.source].word}</Text>
                 </View>
                 <Text style={[shared.rowAmt, { color: i.dir === 'in' ? colors.income : colors.text }]}>
                   {i.dir === 'in' ? '+' : '−'}{rupees(i.amountPaise)}
@@ -154,14 +154,14 @@ export default function ForecastScreen({ f, today, onBack, onSetBalances }: { f:
 
       {f.budgetRows.length ? (
         <Panel>
-          <SectionHeader icon="speedometer-outline" color={colors.accent} title="Budgets still to spend" />
+          <SectionHeader icon="speedometer-outline" color={colors.accent} title={tr('Budgets still to spend')} />
           {f.budgetRows.map((b) => (
             <View key={b.name} style={shared.spread}>
               <Text style={shared.rowName}>{b.name}</Text>
               <Text style={shared.rowAmt}>{rupees(b.leftPaise)}</Text>
             </View>
           ))}
-          <Text style={styles.note}>{"Bills, EMIs and recurring items in a budget's category are already counted above, so they are left out here."}</Text>
+          <Text style={styles.note}>{tr('Bills, EMIs and recurring items in a budget\'s category are already counted above, so they are left out here.')}</Text>
         </Panel>
       ) : null}
     </ScrollView>

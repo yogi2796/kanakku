@@ -3,6 +3,7 @@ import { Pressable, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import { colors } from '../theme';
+import { tr } from '../i18n';
 
 // Floating "+" that opens the Add screen from anywhere.
 export default function Fab() {
@@ -12,7 +13,7 @@ export default function Fab() {
       style={styles.fab}
       onPress={() => navigation.navigate('Add' as never)}
       accessibilityRole="button"
-      accessibilityLabel="Add an entry"
+      accessibilityLabel={tr('Add an entry')}
     >
       <Ionicons name="add" size={30} color="#ffffff" />
     </Pressable>

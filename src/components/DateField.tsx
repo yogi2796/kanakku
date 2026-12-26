@@ -2,10 +2,11 @@ import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
-import { todayIso } from '../format';
+import { todayIso, monthNamesShort } from '../format';
 import { colors, radius } from '../theme';
+import { tr } from '../i18n';
 
-const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const MON = monthNamesShort();
 
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
@@ -56,10 +57,10 @@ export default function DateField({ value, onChange, monthOnly, chips, onCard }:
       {chips && !monthOnly ? (
         <View style={styles.chips}>
           <Pressable style={[styles.chip, value === today && styles.chipOn]} onPress={() => pickDay(0)}>
-            <Text style={[styles.chipText, value === today && styles.chipTextOn]}>Today</Text>
+            <Text style={[styles.chipText, value === today && styles.chipTextOn]}>{tr('Today')}</Text>
           </Pressable>
           <Pressable style={[styles.chip, value === yesterday && styles.chipOn]} onPress={() => pickDay(1)}>
-            <Text style={[styles.chipText, value === yesterday && styles.chipTextOn]}>Yesterday</Text>
+            <Text style={[styles.chipText, value === yesterday && styles.chipTextOn]}>{tr('Yesterday')}</Text>
           </Pressable>
         </View>
       ) : null}

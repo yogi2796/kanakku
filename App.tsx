@@ -9,7 +9,8 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import ErrorBoundary from './src/components/ErrorBoundary';
 import ToastHost from './src/components/ToastHost';
 import { installCrashLogger, recordCrash } from './src/crash';
-import { applyDueRecurring, initDb, needsWelcome } from './src/db';
+import { applyDueRecurring, initDb, needsWelcome, receiptsInUse } from './src/db';
+import { cleanupReceipts } from './src/receipts';
 import { writeAutoBackup } from './src/autobackup';
 import { backupToDrive } from './src/drive';
 import { refreshWidget } from './src/widget/refresh';
@@ -28,6 +29,7 @@ import { hasPin } from './src/pin';
 import { configureNotifications, refreshRemindersOnStart } from './src/reminders';
 import { colors, isDark } from './src/theme';
 import { onShare, takeSharedText } from './modules/kanakku-share';
+import { tr } from './src/i18n';
 
 const base = isDark ? DarkTheme : DefaultTheme;
 const navTheme = {
@@ -58,6 +60,11 @@ export default function App() {
       writeAutoBackup();
       void backupToDrive(); // does nothing until Google Drive backup is connected
       refreshWidget();
+      try {
+        cleanupReceipts(receiptsInUse()); // photos of entries deleted earlier (after any undo was possible)
+      } catch {
+        // never stop the app over old photos
+      }
       return { error: null, locked: hasPin(), welcome: needsWelcome() };
     } catch (e) {
       recordCrash(e);
@@ -104,8 +111,8 @@ export default function App() {
   if (start.error) {
     return (
       <FatalScreen
-        title="The app could not open your data"
-        reassurance="Nothing was changed or deleted. Share a copy of your data first, then close the app and open it again. If it keeps failing, send the details below to whoever helps you."
+        title={tr('The app could not open your data')}
+        reassurance={tr('Nothing was changed or deleted. Share a copy of your data first, then close the app and open it again. If it keeps failing, send the details below to whoever helps you.')}
         error={start.error}
       />
     );
@@ -126,20 +133,20 @@ export default function App() {
             headerTitleStyle: { fontWeight: '700' },
           }}
         >
-          <Tab.Screen name="Home" component={HomeScreen} options={{ tabBarIcon: icon('home') }} />
-          <Tab.Screen name="Entries" component={ListScreen} options={{ title: 'Entries', tabBarIcon: icon('list') }} />
-          <Tab.Screen name="Debts" component={DebtsScreen} options={{ title: 'Debts', tabBarIcon: icon('trending-down') }} />
-          <Tab.Screen name="Reports" component={ReportsScreen} options={{ title: 'Reports', tabBarIcon: icon('bar-chart') }} />
-          <Tab.Screen name="Settings" component={SettingsScreen} options={{ title: 'Settings', tabBarIcon: icon('settings') }} />
+          <Tab.Screen name="Home" component={HomeScreen} options={{ title: tr('Home'), tabBarIcon: icon('home') }} />
+          <Tab.Screen name="Entries" component={ListScreen} options={{ title: tr('Entries'), tabBarIcon: icon('list') }} />
+          <Tab.Screen name="Debts" component={DebtsScreen} options={{ title: tr('Debts'), tabBarIcon: icon('trending-down') }} />
+          <Tab.Screen name="Reports" component={ReportsScreen} options={{ title: tr('Reports'), tabBarIcon: icon('bar-chart') }} />
+          <Tab.Screen name="Settings" component={SettingsScreen} options={{ title: tr('Settings'), tabBarIcon: icon('settings') }} />
           <Tab.Screen
             name="Add"
             component={AddScreen}
             options={({ navigation }) => ({
-              title: 'Add entry',
+              title: tr('Add entry'),
               tabBarButton: () => null,
               tabBarItemStyle: { display: 'none' },
               headerLeft: () => (
-                <Pressable onPress={() => navigation.goBack()} style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }} accessibilityLabel="Back">
+                <Pressable onPress={() => navigation.goBack()} style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }} accessibilityLabel={tr('Back')}>
                   <Ionicons name="arrow-back" size={24} color={colors.text} />
                 </Pressable>
               ),

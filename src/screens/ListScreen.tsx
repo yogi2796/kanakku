@@ -13,20 +13,21 @@ import { tick } from '../haptics';
 import { showToast } from '../toast';
 import { colors, radius } from '../theme';
 import EditEntryScreen from './EditEntryScreen';
+import { tr } from '../i18n';
 
 type KindFilter = 'all' | Kind;
 type View3 = 'list' | 'timeline' | 'calendar';
 const VIEWS: { k: View3; label: string; icon: React.ComponentProps<typeof Ionicons>['name'] }[] = [
-  { k: 'list', label: 'List', icon: 'list-outline' },
-  { k: 'timeline', label: 'Timeline', icon: 'git-commit-outline' },
-  { k: 'calendar', label: 'Calendar', icon: 'calendar-outline' },
+  { k: 'list', label: tr('List'), icon: 'list-outline' },
+  { k: 'timeline', label: tr('Timeline'), icon: 'git-commit-outline' },
+  { k: 'calendar', label: tr('Calendar'), icon: 'calendar-outline' },
 ];
 const VIEW_KEY = 'entries_view';
 const UNDO_MS = 4500;
 const KINDS: { k: KindFilter; label: string }[] = [
-  { k: 'all', label: 'All' },
-  { k: 'expense', label: 'Expenses' },
-  { k: 'income', label: 'Income' },
+  { k: 'all', label: tr('All') },
+  { k: 'expense', label: tr('Expenses') },
+  { k: 'income', label: tr('Income') },
 ];
 
 export default function ListScreen() {
@@ -71,8 +72,8 @@ export default function ListScreen() {
     tick();
     setHiddenId(t.id);
     pending.current = { id: t.id, timer: setTimeout(flush, UNDO_MS) };
-    showToast(`Deleted ${t.categoryName} ${rupees(t.amountPaise)}`, {
-      label: 'Undo',
+    showToast(tr('Deleted {categoryName} {amountPaise}', { categoryName: t.categoryName, amountPaise: rupees(t.amountPaise) }), {
+      label: tr('Undo'),
       onPress: () => {
         if (pending.current) clearTimeout(pending.current.timer);
         pending.current = null;
@@ -104,10 +105,10 @@ export default function ListScreen() {
 
   const confirmDelete = (t: Txn) => {
     Alert.alert(`${t.categoryName}, ${rupees(t.amountPaise)}`, `${t.date}`, [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Copy to today', onPress: () => { duplicateTransaction(t.id, todayIso()); showToast('Copied to today'); reload(); } },
+      { text: tr('Cancel'), style: 'cancel' },
+      { text: tr('Copy to today'), onPress: () => { duplicateTransaction(t.id, todayIso()); showToast(tr('Copied to today')); reload(); } },
       {
-        text: 'Delete',
+        text: tr('Delete'),
         style: 'destructive',
         onPress: () => confirmDeleteFn(`Delete ${t.categoryName}, ${rupees(t.amountPaise)}?`, 'You can undo right after.', () => swipeDelete(t)),
       },
@@ -174,12 +175,12 @@ export default function ListScreen() {
           style={styles.search}
           value={query}
           onChangeText={setQuery}
-          placeholder="Search category, note, account or amount"
+          placeholder={tr('Search category, note, account or amount')}
           placeholderTextColor={colors.muted}
           returnKeyType="search"
         />
         {query ? (
-          <Pressable onPress={() => setQuery('')} hitSlop={10} accessibilityLabel="Clear search">
+          <Pressable onPress={() => setQuery('')} hitSlop={10} accessibilityLabel={tr('Clear search')}>
             <Ionicons name="close-circle" size={18} color={colors.muted} />
           </Pressable>
         ) : null}
@@ -189,8 +190,8 @@ export default function ListScreen() {
         month={month ?? nowMonth}
         home={nowMonth}
         onChange={setMonth}
-        label={month ? undefined : 'All time'}
-        hint={month ? undefined : 'Tap to go to this month'}
+        label={month ? undefined : tr('All time')}
+        hint={month ? undefined : tr('Tap to go to this month')}
       />
 
       <View style={styles.filterRow}>
@@ -203,7 +204,7 @@ export default function ListScreen() {
               accessibilityRole="button"
               accessibilityState={{ selected: kind === k }}
             >
-              <Text style={[styles.segText, kind === k && styles.segTextOn]}>{label}</Text>
+              <Text style={[styles.segText, kind === k && styles.segTextOn]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>{label}</Text>
             </Pressable>
           ))}
         </View>
@@ -215,24 +216,24 @@ export default function ListScreen() {
           accessibilityState={{ selected: month === null }}
         >
           <Ionicons name="infinite" size={16} color={month === null ? '#ffffff' : colors.text} />
-          <Text style={[styles.segText, month === null && styles.segTextOn]}>All time</Text>
+          <Text style={[styles.segText, month === null && styles.segTextOn]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>{tr('All time')}</Text>
         </Pressable>
         )}
       </View>
 
       <View style={styles.strip}>
         <View style={styles.stripCell}>
-          <Text style={styles.stripLabel}>Entries</Text>
+          <Text style={styles.stripLabel}>{tr('Entries')}</Text>
           <Text style={styles.stripValue}>{shown.length}</Text>
         </View>
         <View style={styles.stripDivider} />
         <View style={styles.stripCell}>
-          <Text style={styles.stripLabel}>Income</Text>
+          <Text style={styles.stripLabel}>{tr('Income')}</Text>
           <Text style={[styles.stripValue, { color: colors.income }]} numberOfLines={1} adjustsFontSizeToFit>{rupees(totals.income)}</Text>
         </View>
         <View style={styles.stripDivider} />
         <View style={styles.stripCell}>
-          <Text style={styles.stripLabel}>Spent</Text>
+          <Text style={styles.stripLabel}>{tr('Spent')}</Text>
           <Text style={[styles.stripValue, { color: colors.expense }]} numberOfLines={1} adjustsFontSizeToFit>{rupees(totals.spent)}</Text>
         </View>
       </View>
@@ -243,17 +244,17 @@ export default function ListScreen() {
     items.length === 0 ? (
       <EmptyState
         icon="receipt-outline"
-        title="No entries yet"
-        text="Record your first income or expense and it will show up here."
-        buttonLabel="Add your first entry"
+        title={tr('No entries yet')}
+        text={tr('Record your first income or expense and it will show up here.')}
+        buttonLabel={tr('Add your first entry')}
         onPress={() => navigation.navigate('Add' as never)}
       />
     ) : (
       <EmptyState
         icon="search-outline"
-        title="No entries match"
-        text="Try a different month, type or search word."
-        buttonLabel="Clear filters"
+        title={tr('No entries match')}
+        text={tr('Try a different month, type or search word.')}
+        buttonLabel={tr('Clear filters')}
         onPress={() => {
           setQuery('');
           setKind('all');
@@ -285,7 +286,7 @@ export default function ListScreen() {
               onDelete={swipeDelete}
             />
           )}
-          {shown.length ? <Text style={styles.hint}>Tap an entry to edit it. Long-press for more.</Text> : null}
+          {shown.length ? <Text style={styles.hint}>{tr('Tap an entry to edit it. Long-press for more.')}</Text> : null}
         </ScrollView>
         <Fab />
       </View>
@@ -317,7 +318,7 @@ export default function ListScreen() {
             </View>
           );
         }}
-        ListFooterComponent={shown.length ? <Text style={styles.hint}>Tap to edit. Swipe left to delete. Long-press for more.</Text> : undefined}
+        ListFooterComponent={shown.length ? <Text style={styles.hint}>{tr('Tap to edit. Swipe left to delete. Long-press for more.')}</Text> : undefined}
       />
       <Fab />
     </View>

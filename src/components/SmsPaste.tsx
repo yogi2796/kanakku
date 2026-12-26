@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { SmsEntry, parseBankSms } from '../sms';
 import { colors, radius, tint } from '../theme';
+import { tr } from '../i18n';
 
 // A box to paste a bank SMS into. The message is read only to fill the form below; it is not saved.
 export default function SmsPaste({ initialText, onFill, onClose }: { initialText?: string; onFill: (e: SmsEntry, text: string) => string; onClose: () => void }) {
@@ -12,7 +13,7 @@ export default function SmsPaste({ initialText, onFill, onClose }: { initialText
   const read = (t: string) => {
     const e = parseBankSms(t);
     if (!e) {
-      setResult({ ok: false, msg: 'Could not find an amount that was paid or received in that message. Check it is the bank’s SMS, or fill the form yourself.' });
+      setResult({ ok: false, msg: tr('Could not find an amount that was paid or received in that message. Check it is the bank’s SMS, or fill the form yourself.') });
       return;
     }
     setResult({ ok: true, msg: onFill(e, t) });
@@ -36,25 +37,25 @@ export default function SmsPaste({ initialText, onFill, onClose }: { initialText
     <View style={styles.box}>
       <View style={styles.head}>
         <Ionicons name="chatbox-ellipses" size={18} color={colors.accent} />
-        <Text style={[styles.title, styles.flex]}>Fill from a bank SMS</Text>
-        <Pressable onPress={onClose} hitSlop={10} accessibilityLabel="Close">
+        <Text style={[styles.title, styles.flex]}>{tr('Fill from a bank SMS')}</Text>
+        <Pressable onPress={onClose} hitSlop={10} accessibilityLabel={tr('Close')}>
           <Ionicons name="close" size={20} color={colors.muted} />
         </Pressable>
       </View>
-      <Text style={styles.sub}>In your SMS app, long-press the message, tap Share and pick Kanakku. Or copy it, then long-press the box below and tap Paste. The message is only read, never stored.</Text>
+      <Text style={styles.sub}>{tr('In your SMS app, long-press the message, tap Share and pick Kanakku. Or copy it, then long-press the box below and tap Paste. The message is only read, never stored.')}</Text>
       <TextInput
         style={styles.input}
         value={text}
         onChangeText={change}
-        placeholder="Paste the SMS here"
+        placeholder={tr('Paste the SMS here')}
         placeholderTextColor={colors.muted}
         multiline
         textAlignVertical="top"
-        accessibilityLabel="Bank SMS"
+        accessibilityLabel={tr('Bank SMS')}
       />
       {text.trim() && !result?.ok ? (
         <Pressable style={styles.btn} onPress={() => read(text)} accessibilityRole="button">
-          <Text style={styles.btnText}>Fill in the form</Text>
+          <Text style={styles.btnText}>{tr('Fill in the form')}</Text>
         </Pressable>
       ) : null}
       {result ? (
@@ -65,7 +66,7 @@ export default function SmsPaste({ initialText, onFill, onClose }: { initialText
       ) : null}
       {result?.ok ? (
         <Pressable onPress={() => { setText(''); setResult(null); }} accessibilityRole="button">
-          <Text style={styles.link}>Paste a different SMS</Text>
+          <Text style={styles.link}>{tr('Paste a different SMS')}</Text>
         </Pressable>
       ) : null}
     </View>

@@ -1,6 +1,7 @@
 // Date maths and labels for bills and subscriptions. No database here, so it is easy to test.
 import type { Ionicons } from '@expo/vector-icons';
-import type React from 'react';
+import type React from 'react';
+import { tr } from './i18n';
 
 type IconName = React.ComponentProps<typeof Ionicons>['name'];
 
@@ -8,12 +9,12 @@ export type BillFreq = 'weekly' | 'monthly' | 'bimonthly' | 'quarterly' | 'halfy
 export type BillKind = 'subscription' | 'bill';
 
 export const FREQS: { key: BillFreq; label: string; short: string; perYear: number; months: number }[] = [
-  { key: 'weekly', label: 'Every week', short: 'week', perYear: 52, months: 0 },
-  { key: 'monthly', label: 'Every month', short: 'month', perYear: 12, months: 1 },
-  { key: 'bimonthly', label: 'Every 2 months', short: '2 months', perYear: 6, months: 2 },
-  { key: 'quarterly', label: 'Every 3 months', short: '3 months', perYear: 4, months: 3 },
-  { key: 'halfyearly', label: 'Every 6 months', short: '6 months', perYear: 2, months: 6 },
-  { key: 'yearly', label: 'Every year', short: 'year', perYear: 1, months: 12 },
+  { key: 'weekly', label: tr('Every week'), short: 'week', perYear: 52, months: 0 },
+  { key: 'monthly', label: tr('Every month'), short: 'month', perYear: 12, months: 1 },
+  { key: 'bimonthly', label: tr('Every 2 months'), short: tr('2 months'), perYear: 6, months: 2 },
+  { key: 'quarterly', label: tr('Every 3 months'), short: tr('3 months'), perYear: 4, months: 3 },
+  { key: 'halfyearly', label: tr('Every 6 months'), short: tr('6 months'), perYear: 2, months: 6 },
+  { key: 'yearly', label: tr('Every year'), short: 'year', perYear: 1, months: 12 },
 ];
 
 export function freqInfo(f: string) {
@@ -60,10 +61,10 @@ export const perMonthPaise = (amountPaise: number, freq: string) => Math.round(p
 // "Overdue by 3 days", "Due today", "Due tomorrow", "Due in 5 days".
 export function dueText(due: string, today: string): string {
   const n = daysBetween(today, due);
-  if (n < 0) return n === -1 ? 'Overdue by 1 day' : `Overdue by ${-n} days`;
-  if (n === 0) return 'Due today';
-  if (n === 1) return 'Due tomorrow';
-  return `Due in ${n} days`;
+  if (n < 0) return n === -1 ? tr('Overdue by 1 day') : tr('Overdue by {v} days', { v: -n });
+  if (n === 0) return tr('Due today');
+  if (n === 1) return tr('Due tomorrow');
+  return tr('Due in {n} days', { n: n });
 }
 
 // A fitting icon and colour from the name, so "Netflix" or "EB bill" look right without asking.

@@ -4,13 +4,16 @@ import AmountInput from '../components/AmountInput';
 import BackHeader from '../components/BackHeader';
 import DateField from '../components/DateField';
 import TagField from '../components/TagField';
+import ReceiptField from '../components/ReceiptField';
+import { deleteReceiptFile, saveReceipt } from '../receipts';
 import CategoryPicker from '../components/CategoryPicker';
 import { Button, Chip } from '../components/ui';
-import { Account, Category, Kind, Txn, deleteTransaction, duplicateTransaction, getAccounts, getCategories, restoreSnapshot, takeSnapshot, updateTransaction } from '../db';
+import { Account, Category, Kind, Txn, deleteTransaction, duplicateTransaction, getAccounts, getCategories, getReceipt, setReceipt, restoreSnapshot, takeSnapshot, updateTransaction } from '../db';
 import { parseToPaise, todayIso } from '../format';
 import { confirmDelete } from '../confirm';
 import { showToast } from '../toast';
 import { colors, radius } from '../theme';
+import { tr } from '../i18n';
 
 export default function EditEntryScreen({ txn, onDone }: { txn: Txn; onDone: () => void }) {
   const [kind, setKind] = useState<Kind>(txn.kind);
@@ -22,6 +25,20 @@ export default function EditEntryScreen({ txn, onDone }: { txn: Txn; onDone: () 
   const [tag, setTag] = useState(txn.tag);
   const [accounts] = useState<Account[]>(getAccounts);
   const [categories, setCategories] = useState<Category[]>(() => getCategories(txn.kind));
+  const [receipt, setReceiptUri] = useState<string | null>(() => getReceipt(txn.id));
+
+  // A photo change is saved straight away, apart from the other fields.
+  const changeReceipt = (picked: string | null) => {
+    try {
+      const saved = picked ? saveReceipt(picked, txn.id) : null;
+      setReceipt(txn.id, saved);
+      deleteReceiptFile(receipt);
+      setReceiptUri(saved);
+      showToast(saved ? tr('Receipt photo saved') : tr('Receipt photo removed'));
+    } catch {
+      Alert.alert(tr('Could not save the photo'), tr('Try again, or pick a different photo.'));
+    }
+  };
 
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => { onDone(); return true; });
@@ -36,62 +53,63 @@ export default function EditEntryScreen({ txn, onDone }: { txn: Txn; onDone: () 
   };
 
   const remove = () =>
-    confirmDelete('Delete this entry?', 'You can undo right after.', () => {
+    confirmDelete(tr('Delete this entry?'), tr('You can undo right after.'), () => {
       const snap = takeSnapshot('transaction', txn.id);
       deleteTransaction(txn.id);
-      showToast('Entry deleted', { label: 'Undo', onPress: () => restoreSnapshot(snap) });
+      showToast(tr('Entry deleted'), { label: tr('Undo'), onPress: () => restoreSnapshot(snap) });
       onDone();
     });
 
   const copyToToday = () => {
-    if (duplicateTransaction(txn.id, todayIso())) showToast('Copied to today');
+    if (duplicateTransaction(txn.id, todayIso())) showToast(tr('Copied to today'));
     onDone();
   };
 
   const save = () => {
     const paise = parseToPaise(amount);
-    if (paise === null) return Alert.alert('Check the amount', 'Enter a number such as 450 or 1200.50.');
+    if (paise === null) return Alert.alert(tr('Check the amount'), tr('Enter a number such as 450 or 1200.50.'));
     if (categoryId === null || accountId === null) return;
     updateTransaction(txn.id, { kind, amountPaise: paise, categoryId, accountId, date, note: note.trim(), tag });
-    showToast('Entry updated');
+    showToast(tr('Entry updated'));
     onDone();
   };
 
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
-      <BackHeader title="Edit entry" onBack={onDone} />
+      <BackHeader title={tr('Edit entry')} onBack={onDone} />
 
       <View style={styles.toggle}>
         {(['expense', 'income'] as Kind[]).map((k) => (
           <Pressable key={k} style={[styles.toggleBtn, kind === k && styles.toggleOn]} onPress={() => pickKind(k)}>
-            <Text style={[styles.toggleText, kind === k && styles.toggleTextOn]}>{k === 'expense' ? 'Expense' : 'Income'}</Text>
+            <Text style={[styles.toggleText, kind === k && styles.toggleTextOn]}>{k === 'expense' ? tr('Expense') : tr('Income')}</Text>
           </Pressable>
         ))}
       </View>
 
       <AmountInput big value={amount} onChangeText={setAmount} />
 
-      <Text style={styles.label}>Category</Text>
+      <Text style={styles.label}>{tr('Category')}</Text>
       <CategoryPicker categories={categories} value={categoryId} onChange={setCategoryId} />
 
-      <Text style={styles.label}>Account</Text>
+      <Text style={styles.label}>{tr('Account')}</Text>
       <View style={styles.chips}>
         {accounts.map((a) => (
           <Chip key={a.id} label={a.name} selected={accountId === a.id} onPress={() => setAccountId(a.id)} />
         ))}
       </View>
 
-      <Text style={styles.label}>Date</Text>
+      <Text style={styles.label}>{tr('Date')}</Text>
       <DateField value={date} onChange={setDate} chips />
 
-      <Text style={styles.label}>Note</Text>
+      <Text style={styles.label}>{tr('Note')}</Text>
       <TextInput style={styles.input} value={note} onChangeText={setNote} returnKeyType="done" onSubmitEditing={save} />
 
       <TagField value={tag} onChange={setTag} />
+      <ReceiptField uri={receipt} onChange={changeReceipt} />
 
-      <Button title="Save changes" onPress={save} />
-      <Button title="Copy to today" variant="secondary" onPress={copyToToday} />
-      <Button title="Delete entry" variant="danger" onPress={remove} />
+      <Button title={tr('Save changes')} onPress={save} />
+      <Button title={tr('Copy to today')} variant="secondary" onPress={copyToToday} />
+      <Button title={tr('Delete entry')} variant="danger" onPress={remove} />
     </ScrollView>
   );
 }

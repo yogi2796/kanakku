@@ -19,7 +19,7 @@ import {
 } from '../db';
 import { showToast } from '../toast';
 import { confirmDelete } from '../confirm';
-import { rupees, todayIso } from '../format';
+import { rupees, todayIso, monthNamesShort } from '../format';
 import { refreshRemindersOnStart } from '../reminders';
 import BackHeader from '../components/BackHeader';
 import EmptyState from '../components/EmptyState';
@@ -30,8 +30,9 @@ import { colors, radius, tint } from '../theme';
 import { DebtForm, PaymentForm, ScheduleForm } from './DebtForms';
 import LentScreen from './LentScreen';
 import { DEBT_TYPES, debtType, isCard, ordinal } from '../debtTypes';
+import { tr } from '../i18n';
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const MONTHS = monthNamesShort();
 const monthLabel = (m: string) => `${MONTHS[Number(m.slice(5, 7)) - 1]} ${m.slice(0, 4)}`;
 // "5 Jan 2027" when the debt has a due day (clamped to the month's length), else "Jan 2027".
 function dueLabel(m: string, dueDay: number | null): string {
@@ -138,115 +139,115 @@ export default function DebtsScreen() {
     const canRecalc = d.ratePct > 0 && !!d.interestStart && payments.length === 1 && !payments[0].paid;
     const removeDebt = () =>
       confirmDelete(
-        `Delete ${d.name}?`,
+        tr('Delete {name}?', { name: d.name }),
         d.logExpense && d.paidPaise > 0
-          ? 'Its payment plan and the expense entries its paid payments added are deleted too. You can undo right after.'
-          : 'Its payment plan is deleted too. You can undo right after.',
+          ? tr('Its payment plan and the expense entries its paid payments added are deleted too. You can undo right after.')
+          : tr('Its payment plan is deleted too. You can undo right after.'),
         () => removeDebtNow(),
       );
     const removeDebtNow = () => {
       const snap = takeSnapshot('debt', d.id);
       deleteDebt(d.id);
       done({ t: 'list' })();
-      showToast(`Deleted ${d.name}`, { label: 'Undo', onPress: () => { restoreSnapshot(snap); reload(); } });
+      showToast(tr('Deleted {name}', { name: d.name }), { label: tr('Undo'), onPress: () => { restoreSnapshot(snap); reload(); } });
     };
     const removePay = (p: DebtPayment) => {
       const snap = takeSnapshot('payment', p.id);
       deletePayment(p.id);
       reload();
-      showToast('Payment deleted', { label: 'Undo', onPress: () => { restoreSnapshot(snap); reload(); } });
+      showToast(tr('Payment deleted'), { label: tr('Undo'), onPress: () => { restoreSnapshot(snap); reload(); } });
     };
     const payMenu = (p: DebtPayment) =>
       Alert.alert(dueLabel(p.month, d.dueDay), rupees(p.amountPaise), [
-        { text: 'Edit', onPress: () => go({ t: 'payForm', debtId: d.id, payId: p.id }) },
+        { text: tr('Edit'), onPress: () => go({ t: 'payForm', debtId: d.id, payId: p.id }) },
         {
-          text: 'Delete',
+          text: tr('Delete'),
           style: 'destructive',
           onPress: () =>
             confirmDelete(
-              `Delete the ${dueLabel(p.month, d.dueDay)} ${what}?`,
-              p.paid && d.logExpense ? 'Its expense entry is deleted too. You can undo right after.' : 'You can undo right after.',
+              tr('Delete the {dueLabel} {what}?', { dueLabel: dueLabel(p.month, d.dueDay), what: what }),
+              p.paid && d.logExpense ? tr('Its expense entry is deleted too. You can undo right after.') : tr('You can undo right after.'),
               () => removePay(p),
             ),
         },
-        { text: 'Cancel', style: 'cancel' },
+        { text: tr('Cancel'), style: 'cancel' },
       ]);
     const pct = d.plannedPaise ? Math.min(100, Math.round((d.paidPaise / d.plannedPaise) * 100)) : 0;
     const paidCount = payments.filter((p) => p.paid).length;
     const dt = debtType(d.type);
     const card = isCard(d.type);
-    const what = card ? 'bill' : 'payment';
+    const what = card ? tr('bill') : tr('payment');
     return (
       <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
         <BackHeader title={d.name} onBack={() => go({ t: 'list' })} />
 
         <View style={shared.hero}>
-          <Text style={shared.heroLabel}>{card ? 'Bills to pay' : 'Still to pay'}</Text>
+          <Text style={shared.heroLabel}>{card ? tr('Bills to pay') : tr('Still to pay')}</Text>
           <Text style={shared.heroAmount} numberOfLines={1} adjustsFontSizeToFit>{rupees(Math.max(0, d.plannedPaise - d.paidPaise))}</Text>
           <ProgressBar pct={pct} height={6} color="#ffffff" trackColor={shared.heroTrack.backgroundColor} />
-          <Text style={shared.heroCaption}>Paid {rupees(d.paidPaise)} of {rupees(d.plannedPaise)} planned · {pct}%</Text>
+          <Text style={shared.heroCaption}>{tr('Paid {paidPaise} of {plannedPaise} planned · {pct}%', { paidPaise: rupees(d.paidPaise), plannedPaise: rupees(d.plannedPaise), pct: pct })}</Text>
         </View>
 
         <Panel>
-          <InfoRow icon={dt.icon} label="Type" value={dt.label} />
-          <InfoRow icon="cash-outline" label={card ? 'Credit limit' : 'Borrowed'} value={rupees(d.principalPaise)} />
-          {d.dueDay ? <InfoRow icon="alarm-outline" label="Due day" value={`${ordinal(d.dueDay)} of each month`} /> : null}
-          {d.ratePct > 0 ? <InfoRow icon="trending-up-outline" label="Interest" value={`${d.ratePct}% a year, from ${d.interestStart}`} /> : null}
-          <InfoRow icon="checkmark-done-outline" label={card ? 'Bills paid' : 'Payments made'} value={`${paidCount} of ${payments.length}`} />
-          {!d.logExpense ? <InfoRow icon="eye-off-outline" label="Expenses" value="Paying adds no entry" /> : null}
-          {d.note ? <InfoRow icon="document-text-outline" label="Note" value={d.note} /> : null}
+          <InfoRow icon={dt.icon} label={tr('Type')} value={dt.label} />
+          <InfoRow icon="cash-outline" label={card ? tr('Credit limit') : tr('Borrowed')} value={rupees(d.principalPaise)} />
+          {d.dueDay ? <InfoRow icon="alarm-outline" label={tr('Due day')} value={`${ordinal(d.dueDay)} of each month`} /> : null}
+          {d.ratePct > 0 ? <InfoRow icon="trending-up-outline" label={tr('Interest')} value={`${d.ratePct}% a year, from ${d.interestStart}`} /> : null}
+          <InfoRow icon="checkmark-done-outline" label={card ? tr('Bills paid') : tr('Payments made')} value={`${paidCount} of ${payments.length}`} />
+          {!d.logExpense ? <InfoRow icon="eye-off-outline" label={tr('Expenses')} value="Paying adds no entry" /> : null}
+          {d.note ? <InfoRow icon="document-text-outline" label={tr('Note')} value={d.note} /> : null}
           <View style={styles.actions}>
             <Pressable style={styles.actionBtn} onPress={() => go({ t: 'debtForm', id: d.id })} accessibilityRole="button">
               <Ionicons name="create-outline" size={16} color={colors.accent} />
-              <Text style={styles.link}>Edit</Text>
+              <Text style={styles.link}>{tr('Edit')}</Text>
             </Pressable>
             {canRecalc ? (
               <Pressable style={styles.actionBtn} onPress={() => { recalcInterest(d.id); reload(); }} accessibilityRole="button">
                 <Ionicons name="calculator-outline" size={16} color={colors.accent} />
-                <Text style={styles.link}>Recalculate from rate</Text>
+                <Text style={styles.link}>{tr('Recalculate from rate')}</Text>
               </Pressable>
             ) : null}
             <Pressable style={[styles.actionBtn, styles.actionDanger]} onPress={removeDebt} accessibilityRole="button">
               <Ionicons name="trash-outline" size={16} color={colors.expense} />
-              <Text style={styles.danger}>Delete</Text>
+              <Text style={styles.danger}>{tr('Delete')}</Text>
             </Pressable>
           </View>
         </Panel>
 
         <Panel>
-          <SectionHeader icon="calendar-outline" color={colors.accent} title={card ? 'Bills' : 'Payment plan'} />
+          <SectionHeader icon="calendar-outline" color={colors.accent} title={card ? tr('Bills') : tr('Payment plan')} />
           {payments.map((p) => (
             <Pressable key={p.id} style={styles.payRow} onPress={() => toggle(p)} accessibilityRole="checkbox" accessibilityState={{ checked: p.paid }}>
               <Ionicons name={p.paid ? 'checkmark-circle' : 'ellipse-outline'} size={26} color={p.paid ? colors.income : colors.muted} />
               <View style={styles.flex}>
                 <Text style={[shared.rowName, p.paid && styles.done]}>{dueLabel(p.month, d.dueDay)}</Text>
                 <Text style={[shared.rowSub, !p.paid && p.month < thisMonth && styles.overdue]}>
-                  {p.paid ? 'Paid' : p.month < thisMonth ? 'Overdue' : p.month === thisMonth ? 'Due this month' : 'Not paid yet'}
+                  {p.paid ? tr('Paid') : p.month < thisMonth ? tr('Overdue') : p.month === thisMonth ? tr('Due this month') : tr('Not paid yet')}
                 </Text>
               </View>
               <Text style={[styles.amt, p.paid && styles.done]}>{rupees(p.amountPaise)}</Text>
-              <Pressable onPress={() => payMenu(p)} style={styles.dots} accessibilityLabel="More actions">
+              <Pressable onPress={() => payMenu(p)} style={styles.dots} accessibilityLabel={tr('More actions')}>
                 <Ionicons name="ellipsis-vertical" size={18} color={colors.muted} />
               </Pressable>
             </Pressable>
           ))}
-          {payments.length === 0 ? <Text style={shared.rowSub}>No {what}s planned yet.</Text> : null}
+          {payments.length === 0 ? <Text style={shared.rowSub}>{tr('No {what}s planned yet.', { what: what })}</Text> : null}
         </Panel>
 
         <View style={styles.addRow}>
           <Pressable style={styles.addBtn} onPress={() => go({ t: 'schedule', debtId: d.id })} accessibilityRole="button">
             <Ionicons name="repeat-outline" size={18} color={colors.accent} />
-            <Text style={styles.link}>{card ? 'Monthly payments' : 'Monthly EMIs'}</Text>
+            <Text style={styles.link}>{card ? tr('Monthly payments') : tr('Monthly EMIs')}</Text>
           </Pressable>
           <Pressable style={styles.addBtn} onPress={() => go({ t: 'payForm', debtId: d.id, payId: null })} accessibilityRole="button">
             <Ionicons name="add" size={18} color={colors.accent} />
-            <Text style={styles.link}>{card ? 'Add a bill' : 'One payment'}</Text>
+            <Text style={styles.link}>{card ? tr('Add a bill') : tr('One payment')}</Text>
           </Pressable>
         </View>
         <Text style={styles.hint}>
           {d.logExpense
-            ? 'Tap a row to mark it paid or unpaid. Marking paid adds an expense for today to Entries; unmarking removes it.'
-            : 'Tap a row to mark it paid or unpaid. This debt adds no expense entry when paid.'}
+            ? tr('Tap a row to mark it paid or unpaid. Marking paid adds an expense for today to Entries; unmarking removes it.')
+            : tr('Tap a row to mark it paid or unpaid. This debt adds no expense entry when paid.')}
         </Text>
       </ScrollView>
     );
@@ -270,7 +271,7 @@ export default function DebtsScreen() {
           go({ t: 'detail', id: d.id });
         }}
         accessibilityRole="button"
-        accessibilityLabel={`${d.name}, ${dt.label}, ${rupees(Math.max(0, d.plannedPaise - d.paidPaise))} left`}
+        accessibilityLabel={tr('{name}, {label}, {rupees} left', { name: d.name, label: dt.label, rupees: rupees(Math.max(0, d.plannedPaise - d.paidPaise)) })}
       >
         <Panel>
           <View style={styles.row}>
@@ -281,7 +282,7 @@ export default function DebtsScreen() {
             </View>
             <View style={styles.right}>
               <Text style={[styles.amt, cleared && { color: colors.income }]}>{rupees(Math.max(0, d.plannedPaise - d.paidPaise))}</Text>
-              <Text style={shared.rowSub}>{card ? 'to pay' : 'left'}</Text>
+              <Text style={shared.rowSub}>{card ? tr('to pay') : 'left'}</Text>
             </View>
           </View>
           <ProgressBar pct={pct} height={6} color={cleared ? colors.income : dt.color} />
@@ -290,14 +291,14 @@ export default function DebtsScreen() {
               <Ionicons name={cleared ? 'checkmark-circle' : overdue ? 'alert-circle' : 'calendar-outline'} size={13} color={pillColor} />
               <Text style={[styles.pillText, { color: pillColor }]}>
                 {cleared
-                  ? 'Cleared'
+                  ? tr('Cleared')
                   : d.nextMonth
                     ? `${overdue ? 'Overdue' : 'Next'}: ${dueLabel(d.nextMonth, d.dueDay)}${d.nextPaise ? ` · ${rupees(d.nextPaise)}` : ''}`
-                    : card ? 'No bills due' : 'No payments planned'}
+                    : card ? tr('No bills due') : tr('No payments planned')}
               </Text>
             </View>
             <View style={styles.flex} />
-            {!card ? <Text style={styles.pctText}>{pct}% paid</Text> : null}
+            {!card ? <Text style={styles.pctText}>{tr('{pct}% paid', { pct: pct })}</Text> : null}
           </View>
         </Panel>
       </Pressable>
@@ -310,7 +311,7 @@ export default function DebtsScreen() {
       {(['owe', 'lent'] as const).map((t) => (
         <Pressable key={t} style={[styles.tabBtn, tab === t && styles.tabOn]} onPress={() => setTab(t)} accessibilityRole="tab" accessibilityState={{ selected: tab === t }}>
           <Ionicons name={t === 'owe' ? 'arrow-up-circle-outline' : 'arrow-down-circle-outline'} size={17} color={tab === t ? colors.text : colors.muted} />
-          <Text style={[styles.tabText, tab === t && styles.tabTextOn]}>{t === 'owe' ? 'I owe' : 'Owed to me'}</Text>
+          <Text style={[styles.tabText, tab === t && styles.tabTextOn]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>{t === 'owe' ? tr('I owe') : tr('Owed to me')}</Text>
           {t === 'lent' && owedToMe > 0 ? <View style={styles.tabDot} /> : null}
         </Pressable>
       ))}
@@ -326,32 +327,32 @@ export default function DebtsScreen() {
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
       {switcher}
       <View style={shared.hero}>
-        <Text style={shared.heroLabel}>Still to pay (plan)</Text>
+        <Text style={shared.heroLabel}>{tr('Still to pay (plan)')}</Text>
         <Text style={shared.heroAmount} numberOfLines={1} adjustsFontSizeToFit>{rupees(totalPlanned - totalPaid)}</Text>
         <ProgressBar pct={overall} height={6} color="#ffffff" trackColor={shared.heroTrack.backgroundColor} />
-        <Text style={shared.heroCaption}>{debts.length ? `${overall}% of the plan is paid.` : 'Add a debt to start your payoff plan.'}</Text>
+        <Text style={shared.heroCaption}>{debts.length ? tr('{overall}% of the plan is paid.', { overall: overall }) : tr('Add a debt to start your payoff plan.')}</Text>
         <View style={shared.statRow}>
           <View style={shared.stat}>
             <View style={shared.statIcon}><Ionicons name="checkmark" size={16} color={colors.income} /></View>
             <View style={styles.flex}>
-              <Text style={shared.statLabel}>Paid</Text>
+              <Text style={shared.statLabel}>{tr('Paid')}</Text>
               <Text style={shared.statValue} numberOfLines={1} adjustsFontSizeToFit>{rupees(totalPaid)}</Text>
             </View>
           </View>
           <View style={shared.stat}>
             <View style={shared.statIcon}><Ionicons name="alarm-outline" size={16} color={colors.expense} /></View>
             <View style={styles.flex}>
-              <Text style={shared.statLabel}>Due now</Text>
+              <Text style={shared.statLabel}>{tr('Due now')}</Text>
               <Text style={shared.statValue} numberOfLines={1} adjustsFontSizeToFit>{rupees(dueThisMonth)}</Text>
             </View>
           </View>
         </View>
-        <Text style={shared.heroCaption}>{active} of {debts.length} debts active</Text>
+        <Text style={shared.heroCaption}>{tr('{active} of {length} debts active', { active: active, length: debts.length })}</Text>
       </View>
 
       {groups.length > 1 ? (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterRow}>
-          {[{ key: 'all', label: 'All', icon: 'apps-outline' as const, color: colors.accent, n: debts.length }, ...groups.map((g) => ({ ...g.t, n: g.items.length }))].map(
+          {[{ key: 'all', label: tr('All'), icon: 'apps-outline' as const, color: colors.accent, n: debts.length }, ...groups.map((g) => ({ ...g.t, n: g.items.length }))].map(
             (f) => {
               const on = filter === f.key;
               return (
@@ -376,7 +377,7 @@ export default function DebtsScreen() {
         const left = g.items.reduce((s, d) => s + Math.max(0, d.plannedPaise - d.paidPaise), 0);
         return (
           <View key={g.t.key} style={styles.group}>
-            <SectionHeader icon={g.t.icon} color={g.t.color} title={g.t.key === 'other' ? 'Other debts' : `${g.t.label}${g.items.length > 1 ? 's' : ''}`} right={`${rupees(left)} left`} />
+            <SectionHeader icon={g.t.icon} color={g.t.color} title={g.t.key === 'other' ? tr('Other debts') : `${g.t.label}${g.items.length > 1 ? 's' : ''}`} right={tr('{left} left', { left: rupees(left) })} />
             {g.items.map((d) => renderDebt(d))}
           </View>
         );
@@ -384,10 +385,10 @@ export default function DebtsScreen() {
 
       {debts.length === 0 ? (
         <Panel>
-          <EmptyState icon="cash-outline" title="No debts" text="Add a debt to plan and track its payments." />
+          <EmptyState icon="cash-outline" title={tr('No debts')} text={tr('Add a debt to plan and track its payments.')} />
         </Panel>
       ) : null}
-      <AddButton label="Add a debt" onPress={() => go({ t: 'debtForm', id: null })} />
+      <AddButton label={tr('Add a debt')} onPress={() => go({ t: 'debtForm', id: null })} />
     </ScrollView>
   );
 }
@@ -441,7 +442,7 @@ const styles = StyleSheet.create({
   tabs: { flexDirection: 'row', backgroundColor: colors.line, borderRadius: radius + 4, padding: 4 },
   tabBtn: { flex: 1, flexDirection: 'row', gap: 6, alignItems: 'center', justifyContent: 'center', paddingVertical: 10, borderRadius: radius },
   tabOn: { backgroundColor: colors.card, elevation: 1 },
-  tabText: { fontSize: 14, fontWeight: '600', color: colors.muted },
+  tabText: { fontSize: 14, fontWeight: '600', color: colors.muted, flexShrink: 1 },
   tabTextOn: { color: colors.text },
   tabDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: colors.income },
   hint: { textAlign: 'center', color: colors.muted, fontSize: 12, marginTop: 4, lineHeight: 18 },

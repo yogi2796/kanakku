@@ -33,6 +33,7 @@ import ProgressBar from '../components/ProgressBar';
 import { AddButton, IconBubble, LetterBubble, Panel, SectionHeader, shared } from '../components/Display';
 import { Button, Chip } from '../components/ui';
 import { colors, radius, tint } from '../theme';
+import { tr } from '../i18n';
 
 type Sub = { t: 'list' } | { t: 'form'; id: number | null } | { t: 'detail'; id: number };
 
@@ -41,12 +42,12 @@ const isOverdue = (l: Lent, today: string) => l.outstandingPaise > 0 && !!l.dueD
 
 function dueLine(l: Lent, today: string): string {
   if (l.outstandingPaise === 0) return `Settled${l.lastRepaid ? ` on ${dm(l.lastRepaid)}` : ''}`;
-  if (!l.dueDate) return l.splitId ? `${l.note} · ${dm(l.date)}` : `Lent ${dm(l.date)} · no due date`;
+  if (!l.dueDate) return l.splitId ? `${l.note} · ${dm(l.date)}` : tr('Lent {date} · no due date', { date: dm(l.date) });
   const n = daysBetween(today, l.dueDate);
-  if (n < 0) return `Overdue by ${-n} ${n === -1 ? 'day' : 'days'} · was due ${dm(l.dueDate)}`;
-  if (n === 0) return 'Due back today';
-  if (n === 1) return 'Due back tomorrow';
-  return `Due back in ${n} days · ${dm(l.dueDate)}`;
+  if (n < 0) return n === -1 ? tr('Overdue by 1 day · was due {date}', { date: dm(l.dueDate) }) : tr('Overdue by {n} days · was due {date}', { n: -n, date: dm(l.dueDate) });
+  if (n === 0) return tr('Due back today');
+  if (n === 1) return tr('Due back tomorrow');
+  return tr('Due back in {n} days · {date}', { n, date: dm(l.dueDate) });
 }
 
 function remind(l: Lent) {
@@ -54,11 +55,11 @@ function remind(l: Lent) {
   const digits = l.phone.replace(/\D/g, '');
   const num = digits.length === 10 ? `91${digits}` : digits;
   const shareOther = () => void Share.share({ message: msg });
-  Alert.alert(`Remind ${l.person}`, msg, [
-    { text: 'Cancel', style: 'cancel' },
-    { text: 'Other apps', onPress: shareOther },
+  Alert.alert(tr('Remind {person}', { person: l.person }), msg, [
+    { text: tr('Cancel'), style: 'cancel' },
+    { text: tr('Other apps'), onPress: shareOther },
     {
-      text: 'WhatsApp',
+      text: tr('WhatsApp'),
       onPress: () => {
         const url = num ? `https://wa.me/${num}?text=${encodeURIComponent(msg)}` : `whatsapp://send?text=${encodeURIComponent(msg)}`;
         Linking.openURL(url).catch(shareOther);
@@ -89,13 +90,13 @@ export default function LentScreen({ switcher }: { switcher: React.ReactNode }) 
 
   const repay = (l: Lent, amountPaise: number, date: string, accountId: number | null) => {
     const r = addRepayment(l.id, amountPaise, date, accountId);
-    if (typeof r === 'string') return Alert.alert('Cannot record it', r);
+    if (typeof r === 'string') return Alert.alert(tr('Cannot record it'), r);
     success();
     setRepaying(null);
     reload();
     const settled = amountPaise >= l.outstandingPaise;
-    showToast(settled ? `${l.person} has paid it all back` : `${rupees(amountPaise)} back from ${l.person}`, {
-      label: 'Undo',
+    showToast(settled ? tr('{person} has paid it all back', { person: l.person }) : tr('{amountPaise} back from {person}', { amountPaise: rupees(amountPaise), person: l.person }), {
+      label: tr('Undo'),
       onPress: () => { deleteRepayment(r); reload(); },
     });
   };
@@ -118,19 +119,19 @@ export default function LentScreen({ switcher }: { switcher: React.ReactNode }) 
     const l = items.find((x) => x.id === sub.id);
     if (!l) return null;
     const removeAll = () =>
-      confirmDelete(`Delete the loan to ${l.person}?`, 'Its repayments are deleted too, and account balances go back. You can undo right after.', () => {
+      confirmDelete(tr('Delete the loan to {person}?', { person: l.person }), tr('Its repayments are deleted too, and account balances go back. You can undo right after.'), () => {
         const snap = takeSnapshot('lent', l.id);
         deleteLent(l.id);
         setSub({ t: 'list' });
         reload();
-        showToast(`Deleted the loan to ${l.person}`, { label: 'Undo', onPress: () => { restoreSnapshot(snap); reload(); } });
+        showToast(tr('Deleted the loan to {person}', { person: l.person }), { label: tr('Undo'), onPress: () => { restoreSnapshot(snap); reload(); } });
       });
     const removeRepayment = (r: Repayment) =>
-      confirmDelete(`Delete this repayment of ${rupees(r.amountPaise)}?`, 'You can undo right after.', () => {
+      confirmDelete(tr('Delete this repayment of {amountPaise}?', { amountPaise: rupees(r.amountPaise) }), tr('You can undo right after.'), () => {
         const snap = takeSnapshot('repayment', r.id);
         deleteRepayment(r.id);
         reload();
-        showToast('Repayment deleted', { label: 'Undo', onPress: () => { restoreSnapshot(snap); reload(); } });
+        showToast(tr('Repayment deleted'), { label: tr('Undo'), onPress: () => { restoreSnapshot(snap); reload(); } });
       });
     return (
       <>
@@ -162,7 +163,7 @@ export default function LentScreen({ switcher }: { switcher: React.ReactNode }) 
     const od = isOverdue(l, today);
     return (
       <Pressable key={l.id} style={[styles.row, i > 0 && styles.rowLine]} onPress={() => setSub({ t: 'detail', id: l.id })} accessibilityRole="button"
-        accessibilityLabel={`${l.person}, ${rupees(l.outstandingPaise)} still owed. ${dueLine(l, today)}`}>
+        accessibilityLabel={tr('{person}, {outstandingPaise} still owed. {dueLine}', { person: l.person, outstandingPaise: rupees(l.outstandingPaise), dueLine: dueLine(l, today) })}>
         <View style={styles.rowTop}>
           <LetterBubble name={l.person} size={40} />
           <View style={styles.flex}>
@@ -171,7 +172,7 @@ export default function LentScreen({ switcher }: { switcher: React.ReactNode }) 
           </View>
           <View style={styles.right}>
             <Text style={[styles.amt, l.outstandingPaise === 0 && { color: colors.income }]}>{rupees(l.outstandingPaise || l.amountPaise)}</Text>
-            <Text style={shared.rowSub}>{l.outstandingPaise === 0 ? 'paid back' : l.repaidPaise ? `of ${rupees(l.amountPaise)}` : 'owed'}</Text>
+            <Text style={shared.rowSub}>{l.outstandingPaise === 0 ? tr('paid back') : l.repaidPaise ? tr('of {amountPaise}', { amountPaise: rupees(l.amountPaise) }) : tr('owed')}</Text>
           </View>
         </View>
         {l.repaidPaise > 0 && l.outstandingPaise > 0 ? <ProgressBar pct={pct} height={5} color={colors.income} /> : null}
@@ -184,21 +185,21 @@ export default function LentScreen({ switcher }: { switcher: React.ReactNode }) 
       <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
         {switcher}
         <View style={[shared.hero, { backgroundColor: '#0f9d6e', shadowColor: '#0f9d6e' }]}>
-          <Text style={shared.heroLabel}>Others owe you</Text>
+          <Text style={shared.heroLabel}>{tr('Others owe you')}</Text>
           <Text style={shared.heroAmount} numberOfLines={1} adjustsFontSizeToFit>{rupees(owed)}</Text>
-          <Text style={shared.heroCaption}>{open.length ? `${people} ${people === 1 ? 'person' : 'people'} · ${open.length} open ${open.length === 1 ? 'loan' : 'loans'}` : 'Nobody owes you anything right now.'}</Text>
+          <Text style={shared.heroCaption}>{open.length ? tr('{people} {v} · {length} open {v2}', { people: people, v: people === 1 ? 'person' : 'people', length: open.length, v2: open.length === 1 ? 'loan' : 'loans' }) : tr('Nobody owes you anything right now.')}</Text>
           <View style={shared.statRow}>
             <View style={shared.stat}>
               <View style={shared.statIcon}><Ionicons name="alert-circle" size={16} color={colors.expense} /></View>
               <View style={styles.flex}>
-                <Text style={shared.statLabel}>Overdue</Text>
+                <Text style={shared.statLabel}>{tr('Overdue')}</Text>
                 <Text style={shared.statValue} numberOfLines={1} adjustsFontSizeToFit>{rupees(overdueSum)}</Text>
               </View>
             </View>
             <View style={shared.stat}>
               <View style={shared.statIcon}><Ionicons name="checkmark-done" size={16} color={colors.income} /></View>
               <View style={styles.flex}>
-                <Text style={shared.statLabel}>Settled</Text>
+                <Text style={shared.statLabel}>{tr('Settled')}</Text>
                 <Text style={shared.statValue}>{settled.length}</Text>
               </View>
             </View>
@@ -207,20 +208,20 @@ export default function LentScreen({ switcher }: { switcher: React.ReactNode }) 
 
         {overdue.length ? (
           <View style={styles.group}>
-            <SectionHeader icon="alert-circle-outline" color={colors.expense} title="Overdue" right={rupees(overdueSum)} />
+            <SectionHeader icon="alert-circle-outline" color={colors.expense} title={tr('Overdue')} right={rupees(overdueSum)} />
             <Panel>{overdue.map(row)}</Panel>
           </View>
         ) : null}
         {current.length ? (
           <View style={styles.group}>
-            <SectionHeader icon="hourglass-outline" color={colors.accent} title="Still owed" right={rupees(current.reduce((s, l) => s + l.outstandingPaise, 0))} />
+            <SectionHeader icon="hourglass-outline" color={colors.accent} title={tr('Still owed')} right={rupees(current.reduce((s, l) => s + l.outstandingPaise, 0))} />
             <Panel>{current.map(row)}</Panel>
           </View>
         ) : null}
         {settled.length ? (
           <View style={styles.group}>
             <Pressable onPress={() => setShowSettled(!showSettled)} accessibilityRole="button" accessibilityState={{ expanded: showSettled }}>
-              <SectionHeader icon={showSettled ? 'chevron-down' : 'chevron-forward'} color={colors.income} title={`Settled (${settled.length})`} right={showSettled ? 'Hide' : 'Show'} />
+              <SectionHeader icon={showSettled ? 'chevron-down' : 'chevron-forward'} color={colors.income} title={tr('Settled ({length})', { length: settled.length })} right={showSettled ? tr('Hide') : tr('Show')} />
             </Pressable>
             {showSettled ? <Panel>{settled.map(row)}</Panel> : null}
           </View>
@@ -228,17 +229,16 @@ export default function LentScreen({ switcher }: { switcher: React.ReactNode }) 
 
         {items.length === 0 ? (
           <Panel>
-            <EmptyState icon="hand-left-outline" title="No money lent" text="When you lend money to someone, add it here to keep track of what comes back and send a friendly reminder." />
+            <EmptyState icon="hand-left-outline" title={tr('No money lent')} text={tr('When you lend money to someone, add it here to keep track of what comes back and send a friendly reminder.')} />
           </Panel>
         ) : null}
 
         <View style={styles.actionRow}>
-          <View style={styles.flex}><AddButton label="I lent money" onPress={() => setSub({ t: 'form', id: null })} /></View>
-          <View style={styles.flex}><AddButton label="Split a bill" onPress={() => navigation.navigate(...(['Add', { friends: true }] as never as [never]))} /></View>
+          <View style={styles.flex}><AddButton label={tr('I lent money')} onPress={() => setSub({ t: 'form', id: null })} /></View>
+          <View style={styles.flex}><AddButton label={tr('Split a bill')} onPress={() => navigation.navigate(...(['Add', { friends: true }] as never as [never]))} /></View>
         </View>
         <Text style={styles.hint}>
-          Lending is not counted as spending. If you pick an account, its balance goes down when you lend and back up as money returns.
-        </Text>
+          {tr('Lending is not counted as spending. If you pick an account, its balance goes down when you lend and back up as money returns.')}</Text>
       </ScrollView>
       {sheet}
     </>
@@ -260,38 +260,38 @@ function LentDetail(props: {
       <BackHeader title={l.person} onBack={props.onBack} />
 
       <View style={[shared.hero, { backgroundColor: done ? '#0f9d6e' : od ? colors.expense : colors.accentFill, shadowColor: done ? '#0f9d6e' : colors.accentFill }]}>
-        <Text style={shared.heroLabel}>{done ? 'All paid back' : 'Still owed to you'}</Text>
+        <Text style={shared.heroLabel}>{done ? tr('All paid back') : tr('Still owed to you')}</Text>
         <Text style={shared.heroAmount} numberOfLines={1} adjustsFontSizeToFit>{rupees(done ? l.amountPaise : l.outstandingPaise)}</Text>
         <ProgressBar pct={pct} height={6} color="#ffffff" trackColor={shared.heroTrack.backgroundColor} />
-        <Text style={shared.heroCaption}>Got back {rupees(l.repaidPaise)} of {rupees(l.amountPaise)} · {dueLine(l, today)}</Text>
+        <Text style={shared.heroCaption}>{tr('Got back {repaidPaise} of {amountPaise} · {dueLine}', { repaidPaise: rupees(l.repaidPaise), amountPaise: rupees(l.amountPaise), dueLine: dueLine(l, today) })}</Text>
       </View>
 
       {!done ? (
         <View style={styles.actionRow}>
           <Pressable style={[styles.bigBtn, { backgroundColor: colors.income }]} onPress={props.onRepay} accessibilityRole="button">
             <Ionicons name="arrow-down-circle" size={20} color="#ffffff" />
-            <Text style={styles.bigBtnText}>Got money back</Text>
+            <Text style={styles.bigBtnText}>{tr('Got money back')}</Text>
           </Pressable>
           <Pressable style={[styles.bigBtn, styles.bigBtnWa]} onPress={() => remind(l)} accessibilityRole="button">
             <Ionicons name="logo-whatsapp" size={20} color="#128c4b" />
-            <Text style={[styles.bigBtnText, { color: '#128c4b' }]}>Remind</Text>
+            <Text style={[styles.bigBtnText, { color: '#128c4b' }]}>{tr('Remind')}</Text>
           </Pressable>
         </View>
       ) : null}
 
       <Panel>
-        <Info icon="calendar-outline" label="Lent on" value={dayLabel(l.date, today)} />
-        <Info icon="alarm-outline" label="Due back" value={l.dueDate ? dayLabel(l.dueDate, today) : 'No date set'} />
-        <Info icon="wallet-outline" label="From account" value={l.accountName ?? 'Not linked to an account'} />
-        {l.phone ? <Info icon="call-outline" label="Phone" value={l.phone} /> : null}
-        {l.note ? <Info icon="document-text-outline" label="Note" value={l.note} /> : null}
+        <Info icon="calendar-outline" label={tr('Lent on')} value={dayLabel(l.date, today)} />
+        <Info icon="alarm-outline" label={tr('Due back')} value={l.dueDate ? dayLabel(l.dueDate, today) : 'No date set'} />
+        <Info icon="wallet-outline" label={tr('From account')} value={l.accountName ?? 'Not linked to an account'} />
+        {l.phone ? <Info icon="call-outline" label={tr('Phone')} value={l.phone} /> : null}
+        {l.note ? <Info icon="document-text-outline" label={tr('Note')} value={l.note} /> : null}
         {split ? (
           <View style={styles.splitBox}>
-            <Text style={styles.splitTitle}>Split of {split.title} · {rupees(split.totalPaise)}</Text>
-            {split.mePaise > 0 ? <Text style={shared.rowSub}>Your share: {rupees(split.mePaise)}</Text> : null}
+            <Text style={styles.splitTitle}>{tr('Split of {title} · {totalPaise}', { title: split.title, totalPaise: rupees(split.totalPaise) })}</Text>
+            {split.mePaise > 0 ? <Text style={shared.rowSub}>{tr('Your share: {mePaise}', { mePaise: rupees(split.mePaise) })}</Text> : null}
             {split.friends.map((f) => (
               <Text key={f.lentId} style={shared.rowSub}>
-                {f.person}: {rupees(f.amountPaise)} · {f.outstandingPaise === 0 ? 'paid back' : `${rupees(f.outstandingPaise)} still owed`}
+                {f.person}: {rupees(f.amountPaise)} · {f.outstandingPaise === 0 ? tr('paid back') : tr('{outstandingPaise} still owed', { outstandingPaise: rupees(f.outstandingPaise) })}
               </Text>
             ))}
           </View>
@@ -299,26 +299,26 @@ function LentDetail(props: {
         <View style={styles.linkRow}>
           <Pressable style={styles.chipBtn} onPress={props.onEdit} accessibilityRole="button">
             <Ionicons name="create-outline" size={16} color={colors.accent} />
-            <Text style={styles.link}>Edit</Text>
+            <Text style={styles.link}>{tr('Edit')}</Text>
           </Pressable>
           <Pressable style={[styles.chipBtn, styles.chipDanger]} onPress={props.onDelete} accessibilityRole="button">
             <Ionicons name="trash-outline" size={16} color={colors.expense} />
-            <Text style={styles.danger}>Delete</Text>
+            <Text style={styles.danger}>{tr('Delete')}</Text>
           </Pressable>
         </View>
       </Panel>
 
       <Panel>
-        <SectionHeader icon="time-outline" color={colors.accent} title="History" />
+        <SectionHeader icon="time-outline" color={colors.accent} title={tr('History')} />
         {history.map((r) => (
           <View key={r.id} style={[styles.histRow, styles.rowLine]}>
             <IconBubble round name="arrow-down" color={colors.income} size={30} />
             <View style={styles.flex}>
-              <Text style={shared.rowName}>Paid back {dayLabel(r.date, today)}</Text>
-              <Text style={shared.rowSub}>{r.accountName ? `Into ${r.accountName}` : 'No account'}{r.note ? ` · ${r.note}` : ''}</Text>
+              <Text style={shared.rowName}>{tr('Paid back {date}', { date: dayLabel(r.date, today) })}</Text>
+              <Text style={shared.rowSub}>{r.accountName ? tr('Into {accountName}', { accountName: r.accountName }) : tr('No account')}{r.note ? ` · ${r.note}` : ''}</Text>
             </View>
             <Text style={[shared.rowAmt, { color: colors.income }]}>+{rupees(r.amountPaise)}</Text>
-            <Pressable onPress={() => props.onDeleteRepayment(r)} hitSlop={8} accessibilityLabel="Delete this repayment">
+            <Pressable onPress={() => props.onDeleteRepayment(r)} hitSlop={8} accessibilityLabel={tr('Delete this repayment')}>
               <Ionicons name="trash-outline" size={18} color={colors.muted} />
             </Pressable>
           </View>
@@ -326,8 +326,8 @@ function LentDetail(props: {
         <View style={[styles.histRow, history.length > 0 && styles.rowLine]}>
           <IconBubble round name="arrow-up" color={colors.expense} size={30} />
           <View style={styles.flex}>
-            <Text style={shared.rowName}>Lent {dayLabel(l.date, today)}</Text>
-            <Text style={shared.rowSub}>{l.accountName ? `From ${l.accountName}` : 'No account'}</Text>
+            <Text style={shared.rowName}>{tr('Lent {date}', { date: dayLabel(l.date, today) })}</Text>
+            <Text style={shared.rowSub}>{l.accountName ? tr('From {accountName}', { accountName: l.accountName }) : tr('No account')}</Text>
           </View>
           <Text style={shared.rowAmt}>{rupees(l.amountPaise)}</Text>
         </View>
@@ -353,32 +353,32 @@ function RepaySheet({ item: l, onClose, onSave }: { item: Lent; onClose: () => v
   const [acc, setAcc] = useState<number | null>(l.accountId ?? accounts[0]?.id ?? null);
   const paise = parseToPaise(amount) ?? 0;
   const submit = () => {
-    if (paise <= 0) return Alert.alert('Check the amount', 'Enter how much was paid back.');
+    if (paise <= 0) return Alert.alert(tr('Check the amount'), tr('Enter how much was paid back.'));
     onSave(l, paise, date, acc);
   };
   return (
     <Modal visible transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable style={styles.backdrop} onPress={onClose} accessibilityLabel="Close" />
+      <Pressable style={styles.backdrop} onPress={onClose} accessibilityLabel={tr('Close')} />
       <View style={styles.sheet}>
         <View style={styles.grabber} />
-        <Text style={styles.sheetTitle}>Money back from {l.person}</Text>
-        <Text style={shared.rowSub}>{rupees(l.outstandingPaise)} is still owed</Text>
+        <Text style={styles.sheetTitle}>{tr('Money back from {person}', { person: l.person })}</Text>
+        <Text style={shared.rowSub}>{tr('{outstandingPaise} is still owed', { outstandingPaise: rupees(l.outstandingPaise) })}</Text>
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.sheetBody}>
-          <Text style={styles.label}>Amount paid back (₹)</Text>
+          <Text style={styles.label}>{tr('Amount paid back (₹)')}</Text>
           <AmountInput value={amount} onChangeText={setAmount} />
           <View style={styles.chips}>
-            <Chip label="All of it" selected={paise === l.outstandingPaise} onPress={() => setAmount(String(l.outstandingPaise / 100))} />
-            {l.outstandingPaise >= 200 ? <Chip label="Half" selected={paise === Math.round(l.outstandingPaise / 200) * 100} onPress={() => setAmount(String(Math.round(l.outstandingPaise / 200)))} /> : null}
+            <Chip label={tr('All of it')} selected={paise === l.outstandingPaise} onPress={() => setAmount(String(l.outstandingPaise / 100))} />
+            {l.outstandingPaise >= 200 ? <Chip label={tr('Half')} selected={paise === Math.round(l.outstandingPaise / 200) * 100} onPress={() => setAmount(String(Math.round(l.outstandingPaise / 200)))} /> : null}
           </View>
-          <Text style={styles.label}>Date</Text>
+          <Text style={styles.label}>{tr('Date')}</Text>
           <DateField value={date} onChange={setDate} chips />
-          <Text style={styles.label}>Into account</Text>
+          <Text style={styles.label}>{tr('Into account')}</Text>
           <View style={styles.chips}>
             {accounts.map((a) => <Chip key={a.id} label={a.name} selected={acc === a.id} onPress={() => setAcc(a.id)} />)}
-            <Chip label="No account" selected={acc === null} onPress={() => setAcc(null)} />
+            <Chip label={tr('No account')} selected={acc === null} onPress={() => setAcc(null)} />
           </View>
-          {paise > l.outstandingPaise ? <Text style={styles.warn}>That is more than the {rupees(l.outstandingPaise)} still owed.</Text> : null}
-          <Button title={paise >= l.outstandingPaise ? 'Mark fully paid back' : `Save · ${rupees(paise)}`} onPress={submit} />
+          {paise > l.outstandingPaise ? <Text style={styles.warn}>{tr('That is more than the {outstandingPaise} still owed.', { outstandingPaise: rupees(l.outstandingPaise) })}</Text> : null}
+          <Button title={paise >= l.outstandingPaise ? tr('Mark fully paid back') : tr('Save · {paise}', { paise: rupees(paise) })} onPress={submit} />
         </ScrollView>
       </View>
     </Modal>
@@ -406,23 +406,23 @@ function LentForm({ item, onCancel, onSaved }: { item: Lent | null; onCancel: ()
 
   const save = () => {
     const paise = parseToPaise(amount);
-    if (paise === null) return Alert.alert('Check the amount', 'Enter a number such as 5000.');
+    if (paise === null) return Alert.alert(tr('Check the amount'), tr('Enter a number such as 5000.'));
     const input: LentInput = { person, phone, amountPaise: paise, date, dueDate: hasDue && due ? due : null, accountId: acc, note };
     if (item) {
       const err = updateLent(item.id, input);
-      if (err) return Alert.alert('Cannot save', err);
+      if (err) return Alert.alert(tr('Cannot save'), err);
       return onSaved(item.id);
     }
     const r = addLent(input);
-    if (typeof r === 'string') return Alert.alert('Cannot save', r);
+    if (typeof r === 'string') return Alert.alert(tr('Cannot save'), r);
     onSaved(r);
   };
 
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.formContent} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
-      <BackHeader title={item ? 'Edit loan' : 'I lent money'} onBack={onCancel} />
+      <BackHeader title={item ? tr('Edit loan') : tr('I lent money')} onBack={onCancel} />
 
-      <Text style={styles.label}>Lent to</Text>
+      <Text style={styles.label}>{tr('Lent to')}</Text>
       {!item && people.length ? (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
           {people.map((p) => (
@@ -430,36 +430,36 @@ function LentForm({ item, onCancel, onSaved }: { item: Lent | null; onCancel: ()
           ))}
         </ScrollView>
       ) : null}
-      <TextInput style={styles.input} value={person} onChangeText={setPerson} placeholder="Name, e.g. Ravi" placeholderTextColor={colors.muted} autoCapitalize="words" />
+      <TextInput style={styles.input} value={person} onChangeText={setPerson} placeholder={tr('Name, e.g. Ravi')} placeholderTextColor={colors.muted} autoCapitalize="words" />
 
-      <Text style={styles.label}>Amount (₹)</Text>
+      <Text style={styles.label}>{tr('Amount (₹)')}</Text>
       <AmountInput value={amount} onChangeText={setAmount} />
 
-      <Text style={styles.label}>Date lent</Text>
+      <Text style={styles.label}>{tr('Date lent')}</Text>
       <DateField value={date} onChange={setDate} chips />
 
-      <Text style={styles.label}>Due back (optional)</Text>
+      <Text style={styles.label}>{tr('Due back (optional)')}</Text>
       <View style={styles.chips}>
-        <Chip label="No date" selected={!hasDue} onPress={() => setHasDue(false)} />
-        <Chip label="In a week" selected={false} onPress={() => quickDue(7)} />
-        <Chip label="In 15 days" selected={false} onPress={() => quickDue(15)} />
-        <Chip label="In a month" selected={false} onPress={() => quickDue(30)} />
+        <Chip label={tr('No date')} selected={!hasDue} onPress={() => setHasDue(false)} />
+        <Chip label={tr('In a week')} selected={false} onPress={() => quickDue(7)} />
+        <Chip label={tr('In 15 days')} selected={false} onPress={() => quickDue(15)} />
+        <Chip label={tr('In a month')} selected={false} onPress={() => quickDue(30)} />
       </View>
       {hasDue ? <DateField value={due} onChange={(v) => { setDue(v); setHasDue(true); }} /> : null}
 
-      <Text style={styles.label}>Paid from</Text>
+      <Text style={styles.label}>{tr('Paid from')}</Text>
       <View style={styles.chips}>
         {accounts.map((a) => <Chip key={a.id} label={a.name} selected={acc === a.id} onPress={() => setAcc(a.id)} />)}
-        <Chip label="No account" selected={acc === null} onPress={() => setAcc(null)} />
+        <Chip label={tr('No account')} selected={acc === null} onPress={() => setAcc(null)} />
       </View>
 
-      <Text style={styles.label}>Their phone number (optional, for WhatsApp reminders)</Text>
+      <Text style={styles.label}>{tr('Their phone number (optional, for WhatsApp reminders)')}</Text>
       <TextInput style={styles.input} value={phone} onChangeText={setPhone} keyboardType="phone-pad" placeholder="e.g. 98765 43210" placeholderTextColor={colors.muted} />
 
-      <Text style={styles.label}>Note (optional)</Text>
-      <TextInput style={styles.input} value={note} onChangeText={setNote} placeholder="e.g. For his hospital bill" placeholderTextColor={colors.muted} />
+      <Text style={styles.label}>{tr('Note (optional)')}</Text>
+      <TextInput style={styles.input} value={note} onChangeText={setNote} placeholder={tr('e.g. For his hospital bill')} placeholderTextColor={colors.muted} />
 
-      <Button title="Save" onPress={save} />
+      <Button title={tr('Save')} onPress={save} />
     </ScrollView>
   );
 }

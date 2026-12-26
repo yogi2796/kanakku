@@ -151,6 +151,17 @@ describe('upgrading the database that is already on the phone', () => {
     expect(db.listLent()[0].splitId).toBe(id);
   });
 
+  it('adds an empty receipt column to old entries (v11)', async () => {
+    const db = await upgradedDb(OLD_SCHEMA_SQL);
+    expect(db.receiptsInUse()).toEqual([]);
+    const cat = db.getCategories('expense')[0].id;
+    const acc = db.getAccounts()[0].id;
+    const id = db.addTransaction({ kind: 'expense', amountPaise: 45000, categoryId: cat, accountId: acc, date: '2027-01-05', note: '' });
+    db.setReceipt(id, 'file:///data/receipts/entry-1.jpg');
+    expect(db.getReceipt(id)).toBe('file:///data/receipts/entry-1.jpg');
+    expect(db.entriesWithReceipts().has(id)).toBe(true);
+  });
+
   it('leaves the data completely unchanged when the upgrade fails part-way', async () => {
     // A damaged recurring table (no note column) makes one upgrade step fail after earlier steps succeeded.
     const damaged = OLD_SCHEMA_SQL.replace("note TEXT NOT NULL DEFAULT '', start_month", 'start_month').replace(

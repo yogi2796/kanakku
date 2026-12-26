@@ -1,7 +1,8 @@
 // Turns a month's facts (and the month before) into what the summary card shows and the text that is shared.
 // No database or React Native here, so it is easy to test.
 import type { MonthFacts, YearFacts } from './db';
-import { monthLabel, rupees } from './format';
+import { monthLabel, rupees, monthNamesShort } from './format';
+import { tr } from './i18n';
 
 export interface Recap {
   month: string;
@@ -58,16 +59,17 @@ export function buildRecap(cur: MonthFacts, prev: MonthFacts | null, today?: str
 
 // The headline: "You saved ₹18,682" / "You spent ₹2,000 more than you earned" / "You spent ₹9,000".
 export function headline(r: Pick<Recap, 'incomePaise' | 'expensePaise' | 'savedPaise'>): string {
-  if (r.incomePaise === 0) return `You spent ${rupees(r.expensePaise)}`;
-  if (r.savedPaise >= 0) return `You saved ${rupees(r.savedPaise)}`;
-  return `You spent ${rupees(-r.savedPaise)} more than you earned`;
+  if (r.incomePaise === 0) return tr('You spent {expensePaise}', { expensePaise: rupees(r.expensePaise) });
+  if (r.savedPaise >= 0) return tr('You saved {savedPaise}', { savedPaise: rupees(r.savedPaise) });
+  return tr('You spent {rupees} more than you earned', { rupees: rupees(-r.savedPaise) });
 }
 
 // "12% less than October" / "8% more than October" / "Same as October".
 export function changeText(r: Recap): string | null {
   if (r.vsPrevPct === null) return null;
-  if (r.vsPrevPct === 0) return `Same spending as ${r.prevTitle}`;
-  return `Spent ${Math.abs(r.vsPrevPct)}% ${r.vsPrevPct < 0 ? 'less' : 'more'} than ${r.prevTitle}`;
+  if (r.vsPrevPct === 0) return tr('Same spending as {prevTitle}', { prevTitle: r.prevTitle });
+  const vars = { abs: Math.abs(r.vsPrevPct), prevTitle: r.prevTitle };
+  return r.vsPrevPct < 0 ? tr('Spent {abs}% less than {prevTitle}', vars) : tr('Spent {abs}% more than {prevTitle}', vars);
 }
 
 // Plain text for sharing in any app.
@@ -112,7 +114,7 @@ export interface YearRecap {
   empty: boolean;
 }
 
-const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const MONTH_NAMES = monthNamesShort();
 const isLeap = (y: number) => (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
 
 function dayOfYear(iso: string): number {
@@ -164,8 +166,9 @@ export function buildYearRecap(cur: YearFacts, prev: YearFacts | null, today?: s
 
 export function yearChangeText(r: YearRecap): string | null {
   if (r.vsPrevPct === null) return null;
-  if (r.vsPrevPct === 0) return `Same spending as ${r.prevYear}`;
-  return `Spent ${Math.abs(r.vsPrevPct)}% ${r.vsPrevPct < 0 ? 'less' : 'more'} than ${r.prevYear}`;
+  if (r.vsPrevPct === 0) return tr('Same spending as {prevYear}', { prevYear: r.prevYear });
+  const vars = { abs: Math.abs(r.vsPrevPct), prevYear: r.prevYear };
+  return r.vsPrevPct < 0 ? tr('Spent {abs}% less than {prevYear}', vars) : tr('Spent {abs}% more than {prevYear}', vars);
 }
 
 export function yearText(r: YearRecap): string {

@@ -1,6 +1,7 @@
 import React from 'react';
 import { recordCrash } from '../crash';
 import FatalScreen from '../screens/FatalScreen';
+import { tr } from '../i18n';
 
 interface State { error: Error | null }
 
@@ -20,8 +21,8 @@ export default class ErrorBoundary extends React.Component<{ children: React.Rea
     if (this.state.error) {
       return (
         <FatalScreen
-          title="Something went wrong"
-          reassurance="Your entries are stored safely on this phone. You can try again, or share a copy of your data first to be safe."
+          title={tr('Something went wrong')}
+          reassurance={tr('Your entries are stored safely on this phone. You can try again, or share a copy of your data first to be safe.')}
           error={this.state.error}
           onRetry={() => this.setState({ error: null })}
         />
