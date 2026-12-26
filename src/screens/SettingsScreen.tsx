@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { BackHandler, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { BackHandler, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { colors, radius, tint } from '../theme';
 import AccountsScreen from './AccountsScreen';
@@ -76,9 +76,7 @@ export default function SettingsScreen() {
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
       <View style={styles.appCard}>
-        <View style={styles.appIcon}>
-          <Ionicons name="wallet" size={26} color="#ffffff" />
-        </View>
+        <Image source={require('../../assets/splash-icon.png')} style={styles.appIcon} accessibilityLabel="Kanakku logo" />
         <View style={styles.menuText}>
           <Text style={styles.appName}>Kanakku</Text>
           <Text style={styles.appSub}>Your money, kept on this phone</Text>
@@ -126,7 +124,7 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.line,
   },
-  appIcon: { width: 50, height: 50, borderRadius: 15, backgroundColor: colors.accentFill, alignItems: 'center', justifyContent: 'center' },
+  appIcon: { width: 54, height: 54 },
   appName: { fontSize: 18, fontWeight: '800', color: colors.text },
   appSub: { fontSize: 12, color: colors.muted },
   group: { gap: 8 },
