@@ -1,5 +1,5 @@
-import React, { useCallback, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useCallback, useEffect, useState } from 'react';
+import { BackHandler, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import EmptyState from '../components/EmptyState';
@@ -17,6 +17,7 @@ import {
   applyDueRecurring,
   budgetRows,
   expenseByCategory,
+  forecastInput,
   getSetting,
   hasAnyTransaction,
   monthSummary,
@@ -25,6 +26,8 @@ import {
 } from '../db';
 import { currentMonth, monthLabel, rupees, todayIso } from '../format';
 import { addDays, billLook, dueText } from '../bills';
+import { Forecast, computeForecast } from '../forecast';
+import ForecastScreen, { ForecastCard } from './ForecastScreen';
 import { colors } from '../theme';
 
 export default function HomeScreen() {
@@ -37,6 +40,8 @@ export default function HomeScreen() {
   const [upcoming, setUpcoming] = useState<PendingRecurring[]>([]);
   const [debtMonths, setDebtMonths] = useState<DueDebtMonth[]>([]);
   const [bills, setBills] = useState<Bill[]>([]);
+  const [forecast, setForecast] = useState<Forecast | null>(null);
+  const [showForecast, setShowForecast] = useState(false);
   const [backupDue, setBackupDue] = useState(false);
   const [crash, setCrash] = useState<LastCrash | null>(() => getLastCrash());
 
@@ -49,12 +54,20 @@ export default function HomeScreen() {
       setUpcoming(month === currentMonth() ? pendingRecurring(month) : []);
       setDebtMonths(unpaidDebtMonths(currentMonth()));
       setBills(billsDueBy(addDays(todayIso(), 7)));
+      setForecast(computeForecast(forecastInput(todayIso())));
       const last = getSetting('last_backup');
       const ageDays = last ? (Date.now() - Date.parse(last)) / 86_400_000 : Infinity;
       // Without an automatic backup folder the data has no copy at all, so remind after a week instead of a month.
       setBackupDue(hasAnyTransaction() && ageDays > (autoBackupStatus().folder ? 30 : 7));
     }, [month]),
   );
+
+  // The Android back button closes the forecast first.
+  useEffect(() => {
+    if (!showForecast) return;
+    const h = BackHandler.addEventListener('hardwareBackPress', () => { setShowForecast(false); return true; });
+    return () => h.remove();
+  }, [showForecast]);
 
   const isNow = month === nowMonth;
   const left = sum.incomePaise - sum.expensePaise;
@@ -67,6 +80,20 @@ export default function HomeScreen() {
   const spentPct = sum.incomePaise > 0 ? Math.round((sum.expensePaise / sum.incomePaise) * 100) : null;
   const overspent = left < 0;
 
+
+  if (showForecast && forecast) {
+    return (
+      <ForecastScreen
+        f={forecast}
+        today={todayIso()}
+        onBack={() => setShowForecast(false)}
+        onSetBalances={() => {
+          setShowForecast(false);
+          navigation.navigate(...(['Settings', { open: 'accounts' }] as never as [never]));
+        }}
+      />
+    );
+  }
 
   return (
     <View style={styles.flex}>
@@ -105,6 +132,8 @@ export default function HomeScreen() {
             </View>
           </View>
         </View>
+
+        {isNow && forecast ? <ForecastCard f={forecast} today={todayIso()} onPress={() => setShowForecast(true)} /> : null}
 
         {alerts.length > 0 ? (
           <Panel accent={colors.expense}>

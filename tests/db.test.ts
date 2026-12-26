@@ -870,3 +870,41 @@ describe('bills and subscriptions', () => {
     expect(db.listBills()).toHaveLength(0);
   });
 });
+
+describe('forecast data', () => {
+  const add = (db: Db, kind: 'income' | 'expense', cat: string, rupeesAmt: number, date: string) =>
+    db.addTransaction({ kind, amountPaise: rs(rupeesAmt), categoryId: catId(db, kind, cat), accountId: accId(db, 'Bank'), date, note: '' });
+
+  it('collects recurring items still to come, unpaid EMIs, bills due this month and budgets', async () => {
+    const db = await emptyDb();
+    const today = '2026-12-10';
+    const rent = catId(db, 'expense', 'Rent');
+    db.addRecurring({ kind: 'expense', amountPaise: rs(8000), categoryId: rent, accountId: accId(db, 'Bank'), day: 25, note: 'House rent' });
+    db.addDebt({ name: 'Bike', principalPaise: rs(60000), note: '', ratePct: 0, interestStart: null, dueDay: 5 });
+    db.addPayment(debtId(db, 'Bike'), '2026-12', rs(4000));
+    db.addPayment(debtId(db, 'Bike'), '2027-01', rs(4000)); // next month: not counted
+    db.addBill({ name: 'Milk', kind: 'bill', amountPaise: rs(300), variable: false, freq: 'weekly', nextDue: '2026-12-14', categoryId: null, accountId: null, remindDays: -1, note: '' });
+    db.setBudget(catId(db, 'expense', 'Food'), rs(5000));
+    const f = db.forecastInput(today);
+    expect([f.monthEnd, f.basis]).toEqual(['2026-12-31', 'month']);
+    const rows = f.items.map((i) => [i.label, i.date, i.source]).sort();
+    expect(rows).toEqual([
+      ['Bike', '2026-12-05', 'debt'],
+      ['House rent', '2026-12-25', 'recurring'],
+      ['Milk', '2026-12-14', 'bill'], ['Milk', '2026-12-21', 'bill'], ['Milk', '2026-12-28', 'bill'],
+    ]);
+    expect(f.items.find((i) => i.label === 'House rent')!.mainCategoryId).toBe(rent);
+    expect(f.items.find((i) => i.label === 'Milk')!.mainCategoryId).toBe(catId(db, 'expense', 'Bills'));
+    expect(f.budgets).toEqual([{ mainCategoryId: catId(db, 'expense', 'Food'), name: 'Food', limitPaise: rs(5000), spentPaise: 0 }]);
+  });
+
+  it('starts from account balances once an opening balance is set', async () => {
+    const db = await emptyDb();
+    add(db, 'income', 'Salary', 30000, '2026-12-01');
+    add(db, 'expense', 'Food', 2000, '2026-12-02');
+    expect(db.forecastInput('2026-12-10').startPaise).toBe(rs(28000));
+    db.setOpeningBalance(accId(db, 'Cash'), rs(1500));
+    const f = db.forecastInput('2026-12-10');
+    expect([f.basis, f.startPaise]).toEqual(['accounts', rs(29500)]);
+  });
+});

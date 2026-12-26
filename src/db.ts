@@ -1,5 +1,6 @@
 import * as SQLite from 'expo-sqlite';
 import { nextDueDate } from './bills';
+import { FlowItem, ForecastInput, monthEndOf } from './forecast';
 
 // Money is stored as whole paise (integer) so totals never drift.
 export type Kind = 'income' | 'expense';
@@ -1522,4 +1523,63 @@ export function undoBillPayment(paymentId: number): void {
 // Active bills due on or before `until`, soonest first (overdue ones included).
 export function billsDueBy(until: string): Bill[] {
   return listBills().filter((b) => b.active && b.nextDue <= until);
+}
+
+// ---------- Cash-flow forecast ----------
+// Everything the forecast needs for the rest of `today`'s month. computeForecast (src/forecast.ts) does the sums.
+export function forecastInput(today: string): ForecastInput {
+  const month = today.slice(0, 7);
+  const monthEnd = monthEndOf(today);
+  const lastDay = Number(monthEnd.slice(8, 10));
+  const dayIn = (d: number) => `${month}-${String(Math.min(Math.max(1, d), lastDay)).padStart(2, '0')}`;
+  const parent = new Map(db.getAllSync<{ id: number; parent_id: number | null }>('SELECT id, parent_id FROM categories').map((c) => [c.id, c.parent_id]));
+  const mainOf = (id: number | null): number | null => (id === null || !parent.has(id) ? null : (parent.get(id) ?? id));
+  const mainNamed = (name: string) =>
+    db.getFirstSync<{ id: number }>("SELECT id FROM categories WHERE kind = 'expense' AND name = ? AND parent_id IS NULL", name)?.id ?? null;
+
+  // Money now: account balances when opening balances are set; otherwise this month's income less spending.
+  const accounts = listAccountBalances();
+  const hasOpening = accounts.some((a) => a.openingPaise !== 0);
+  const m = monthSummary(month);
+  const startPaise = hasOpening ? accounts.reduce((s, a) => s + a.balancePaise, 0) : m.incomePaise - m.expensePaise;
+
+  const items: FlowItem[] = [];
+  // recurring items whose entry for this month is still to come
+  for (const r of db.getAllSync<{ kind: Kind; amount_paise: number; category_id: number; day: number; note: string; cat: string }>(
+    `SELECT r.kind, r.amount_paise, r.category_id, r.day, r.note, c.name AS cat FROM recurring r JOIN categories c ON c.id = r.category_id
+      WHERE r.active = 1 AND r.start_month <= ? AND NOT EXISTS (SELECT 1 FROM recurring_log l WHERE l.recurring_id = r.id AND l.month = ?)`,
+    month, month,
+  )) {
+    items.push({
+      date: dayIn(r.day), label: r.note || r.cat, amountPaise: r.amount_paise, dir: r.kind === 'income' ? 'in' : 'out',
+      source: 'recurring', mainCategoryId: r.kind === 'expense' ? mainOf(r.category_id) : null,
+    });
+  }
+  // unpaid debt payments for this month and earlier
+  const emi = mainNamed('EMI / Debt');
+  for (const p of db.getAllSync<{ month: string; amount_paise: number; name: string; due_day: number | null }>(
+    'SELECT p.month, p.amount_paise, d.name, d.due_day FROM debt_payments p JOIN debts d ON d.id = p.debt_id WHERE p.paid = 0 AND p.month <= ?',
+    month,
+  )) {
+    const date = p.month < month ? `${p.month}-01` : p.due_day ? dayIn(p.due_day) : today;
+    items.push({ date, label: p.name, amountPaise: p.amount_paise, dir: 'out', source: 'debt', mainCategoryId: emi });
+  }
+  // bills: every time each falls due before the month ends (weekly ones more than once)
+  const billsCat = mainNamed('Bills');
+  for (const b of db.getAllSync<{ name: string; amount_paise: number; freq: string; next_due: string; anchor_day: number; category_id: number | null }>(
+    'SELECT name, amount_paise, freq, next_due, anchor_day, category_id FROM bills WHERE active = 1 AND next_due <= ?',
+    monthEnd,
+  )) {
+    let d = b.next_due;
+    for (let n = 0; d <= monthEnd && n < 10; n++) {
+      items.push({ date: d, label: b.name, amountPaise: b.amount_paise, dir: 'out', source: 'bill', mainCategoryId: mainOf(b.category_id) ?? billsCat });
+      d = nextDueDate(d, b.freq, b.anchor_day);
+    }
+  }
+
+  const budgets = budgetRows(month)
+    .filter((b) => b.limitPaise !== null)
+    .map((b) => ({ mainCategoryId: b.categoryId, name: b.name, limitPaise: b.limitPaise as number, spentPaise: b.spentPaise }));
+
+  return { today, monthEnd, startPaise, basis: hasOpening ? 'accounts' : 'month', items, budgets };
 }
