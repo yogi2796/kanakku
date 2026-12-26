@@ -1,0 +1,45 @@
+import React, { useMemo, useState } from 'react';
+import { Animated, Dimensions, PanResponder, StyleSheet, Text, View } from 'react-native';
+import { colors, radius } from '../theme';
+
+const THRESHOLD = 90;
+
+// Drag a row to the left past the threshold to delete it. Built on PanResponder, so it needs no extra package.
+export default function SwipeRow({ children, onDelete }: { children: React.ReactNode; onDelete: () => void }) {
+  const [x] = useState(() => new Animated.Value(0));
+  const pan = useMemo(
+    () =>
+    PanResponder.create({
+      onMoveShouldSetPanResponder: (_, g) => Math.abs(g.dx) > 12 && Math.abs(g.dx) > Math.abs(g.dy) * 2,
+      onPanResponderMove: (_, g) => {
+        if (g.dx < 0) x.setValue(g.dx);
+      },
+      onPanResponderRelease: (_, g) => {
+        if (g.dx < -THRESHOLD) {
+          Animated.timing(x, { toValue: -Dimensions.get('window').width, duration: 150, useNativeDriver: true }).start(() => onDelete());
+        } else {
+          Animated.spring(x, { toValue: 0, useNativeDriver: true }).start();
+        }
+      },
+      onPanResponderTerminate: () => {
+        Animated.spring(x, { toValue: 0, useNativeDriver: true }).start();
+      },
+    }),
+    [x, onDelete],
+  );
+
+  return (
+    <View style={styles.wrap}>
+      <View style={styles.behind}><Text style={styles.behindText}>Delete</Text></View>
+      <Animated.View style={{ transform: [{ translateX: x }] }} {...pan.panHandlers}>
+        {children}
+      </Animated.View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  wrap: { borderRadius: radius, overflow: 'hidden' },
+  behind: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: colors.expense, alignItems: 'flex-end', justifyContent: 'center', paddingRight: 24 },
+  behindText: { color: '#ffffff', fontWeight: '700' },
+});

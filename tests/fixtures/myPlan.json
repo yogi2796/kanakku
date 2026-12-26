@@ -1,0 +1,28 @@
+{
+  "note": "The owner's personal debt and savings plan (from HANDOFF.md). Used by the tests and by scripts/make-my-plan-backup.mjs. It is NOT part of the app.",
+  "accounts": ["Bank", "Cash"],
+  "incomeCategories": ["Salary", "Business", "Other income"],
+  "expenseCategories": ["Food", "Transport", "Rent", "Bills", "Shopping", "Health", "Education", "Entertainment", "EMI / Debt", "Savings", "Other", "Rent - Chennai", "Rent - Madurai", "Household", "School fee"],
+  "debts": [
+    { "name": "Sankari Amma", "principal": 45000, "note": "20k, 20k, 5k",
+      "pays": [["2027-01", 20000], ["2027-02", 20000], ["2027-03", 5000]] },
+    { "name": "Bhuvana", "principal": 24000, "note": "6,000 a month",
+      "pays": [["2027-01", 6000], ["2027-02", 6000], ["2027-03", 6000], ["2027-04", 6000]] },
+    { "name": "Fibe PL", "principal": 64800, "note": "10,562 a month, last 11,933",
+      "pays": [["2027-01", 10562], ["2027-02", 10562], ["2027-03", 10562], ["2027-04", 10562], ["2027-05", 10562], ["2027-06", 11933]] },
+    { "name": "Girija", "principal": 50000, "note": "Pay off from spare budget (500 a month charge until cleared)",
+      "pays": [["2027-05", 50000]] },
+    { "name": "Gold loan - Girija", "principal": 140000, "note": "With 8.5% simple interest assumed; rate unknown",
+      "ratePct": 8.5, "interestStart": "2026-10", "pays": [["2027-10", 152892]] },
+    { "name": "Gold loan - Amma", "principal": 100000, "note": "With 8.5% simple interest assumed; rate unknown",
+      "ratePct": 8.5, "interestStart": "2026-10", "pays": [["2028-01", 111333]] },
+    { "name": "Mosui amba", "principal": 60000, "note": "No interest, no schedule",
+      "pays": [["2028-02", 60000]] }
+  ],
+  "goals": [
+    ["Emergency fund", 153150],
+    ["School fund", 154000],
+    ["Index fund", 0],
+    ["Yearly-costs fund", 35000]
+  ]
+}

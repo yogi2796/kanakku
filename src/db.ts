@@ -1,0 +1,985 @@
+import * as SQLite from 'expo-sqlite';
+
+// Money is stored as whole paise (integer) so totals never drift.
+export type Kind = 'income' | 'expense';
+
+export interface Category { id: number; name: string; kind: Kind }
+export interface Account { id: number; name: string }
+export interface Txn {
+  id: number;
+  kind: Kind;
+  amountPaise: number;
+  categoryId: number;
+  categoryName: string;
+  accountId: number;
+  accountName: string;
+  date: string; // YYYY-MM-DD
+  note: string;
+  tag: string;
+}
+
+const db = SQLite.openDatabaseSync('incometracker.db');
+
+function addColumnIfMissing(table: string, column: string, ddl: string): void {
+  const cols = db.getAllSync<{ name: string }>(`PRAGMA table_info(${table})`);
+  if (!cols.some((c) => c.name === column)) db.execSync(`ALTER TABLE ${table} ADD COLUMN ${column} ${ddl}`);
+}
+
+// Older installs limited the recurring day to 1-28. SQLite cannot change a CHECK, so rebuild the table.
+function widenRecurringDayLimit(): void {
+  const row = db.getFirstSync<{ sql: string }>("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'recurring'");
+  if (!row || !row.sql.includes('BETWEEN 1 AND 28')) return;
+  db.execSync(`
+      CREATE TABLE recurring_new (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        kind TEXT NOT NULL CHECK (kind IN ('income','expense')),
+        amount_paise INTEGER NOT NULL CHECK (amount_paise > 0),
+        category_id INTEGER NOT NULL REFERENCES categories(id),
+        account_id INTEGER NOT NULL REFERENCES accounts(id),
+        day INTEGER NOT NULL CHECK (day BETWEEN 1 AND 31),
+        note TEXT NOT NULL DEFAULT '',
+        start_month TEXT NOT NULL,
+        active INTEGER NOT NULL DEFAULT 1
+      );
+      INSERT INTO recurring_new SELECT id, kind, amount_paise, category_id, account_id, day, note, start_month, active FROM recurring;
+      DROP TABLE recurring;
+      ALTER TABLE recurring_new RENAME TO recurring;
+    `);
+}
+
+// Bump this whenever the tables change. A database with a lower number gets a safety copy, then the upgrade.
+export const SCHEMA_VERSION = 4;
+
+export function schemaVersion(): number {
+  return db.getFirstSync<{ user_version: number }>('PRAGMA user_version')?.user_version ?? 0;
+}
+
+type SafetyCopyHook = (json: string, fromVersion: number) => void;
+let safetyCopyHook: SafetyCopyHook | null = null;
+
+// The app registers a function that stores the JSON (as a file) before an upgrade changes anything.
+export function setSafetyCopyHook(fn: SafetyCopyHook | null): void {
+  safetyCopyHook = fn;
+}
+
+function tableExists(name: string): boolean {
+  return !!db.getFirstSync("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?", name);
+}
+
+// Opens the database. For an existing install that needs an upgrade, a safety copy is saved first and the
+// whole upgrade runs in one transaction, so a failure leaves the data exactly as it was.
+export function initDb(): void {
+  const from = schemaVersion();
+  const existingInstall = tableExists('accounts');
+  if (tableExists('accounts') && from < SCHEMA_VERSION && safetyCopyHook) {
+    try {
+      safetyCopyHook(exportAll(), from);
+    } catch {
+      // A failed safety copy must not stop the app from opening.
+    }
+  }
+  db.execSync('PRAGMA journal_mode = WAL;');
+  try {
+    db.withTransactionSync(applySchema);
+  } catch (e) {
+    throw new Error(`The database could not be upgraded and was left unchanged. ${e instanceof Error ? e.message : String(e)}`);
+  }
+  // Someone who already uses the app never sees the first-run welcome screen.
+  if (existingInstall && getSetting('welcomed') === null) setSetting('welcomed', '1');
+  db.execSync(`PRAGMA user_version = ${SCHEMA_VERSION}`);
+}
+
+function applySchema(): void {
+  db.execSync(`
+    CREATE TABLE IF NOT EXISTS accounts (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL UNIQUE
+    );
+    CREATE TABLE IF NOT EXISTS categories (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL,
+      kind TEXT NOT NULL CHECK (kind IN ('income','expense')),
+      UNIQUE (name, kind)
+    );
+    CREATE TABLE IF NOT EXISTS transactions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      kind TEXT NOT NULL CHECK (kind IN ('income','expense')),
+      amount_paise INTEGER NOT NULL CHECK (amount_paise > 0),
+      category_id INTEGER NOT NULL REFERENCES categories(id),
+      account_id INTEGER NOT NULL REFERENCES accounts(id),
+      date TEXT NOT NULL,
+      note TEXT NOT NULL DEFAULT ''
+    );
+    CREATE INDEX IF NOT EXISTS idx_txn_date ON transactions(date);
+    CREATE TABLE IF NOT EXISTS debts (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL UNIQUE,
+      principal_paise INTEGER NOT NULL,
+      note TEXT NOT NULL DEFAULT ''
+    );
+    CREATE TABLE IF NOT EXISTS debt_payments (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      debt_id INTEGER NOT NULL REFERENCES debts(id) ON DELETE CASCADE,
+      month TEXT NOT NULL,
+      amount_paise INTEGER NOT NULL CHECK (amount_paise > 0),
+      paid INTEGER NOT NULL DEFAULT 0,
+      txn_id INTEGER
+    );
+    CREATE TABLE IF NOT EXISTS recurring (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      kind TEXT NOT NULL CHECK (kind IN ('income','expense')),
+      amount_paise INTEGER NOT NULL CHECK (amount_paise > 0),
+      category_id INTEGER NOT NULL REFERENCES categories(id),
+      account_id INTEGER NOT NULL REFERENCES accounts(id),
+      day INTEGER NOT NULL CHECK (day BETWEEN 1 AND 31),
+      note TEXT NOT NULL DEFAULT '',
+      start_month TEXT NOT NULL,
+      active INTEGER NOT NULL DEFAULT 1
+    );
+    CREATE TABLE IF NOT EXISTS recurring_log (
+      recurring_id INTEGER NOT NULL REFERENCES recurring(id) ON DELETE CASCADE,
+      month TEXT NOT NULL,
+      PRIMARY KEY (recurring_id, month)
+    );
+    CREATE TABLE IF NOT EXISTS budgets (
+      category_id INTEGER PRIMARY KEY REFERENCES categories(id),
+      limit_paise INTEGER NOT NULL CHECK (limit_paise > 0)
+    );
+    CREATE TABLE IF NOT EXISTS goals (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL UNIQUE,
+      target_paise INTEGER NOT NULL DEFAULT 0,
+      saved_paise INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE TABLE IF NOT EXISTS transfers (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      from_account INTEGER NOT NULL REFERENCES accounts(id),
+      to_account INTEGER NOT NULL REFERENCES accounts(id),
+      amount_paise INTEGER NOT NULL CHECK (amount_paise > 0),
+      date TEXT NOT NULL,
+      note TEXT NOT NULL DEFAULT ''
+    );
+    CREATE TABLE IF NOT EXISTS goal_moves (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      goal_id INTEGER NOT NULL REFERENCES goals(id),
+      amount_paise INTEGER NOT NULL,
+      txn_id INTEGER,
+      date TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS settings (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL
+    );
+  `);
+  // Older installs: add the column that links a paid debt payment to its expense entry.
+  const payCols = db.getAllSync<{ name: string }>('PRAGMA table_info(debt_payments)');
+  if (!payCols.some((c) => c.name === 'txn_id')) db.execSync('ALTER TABLE debt_payments ADD COLUMN txn_id INTEGER');
+  addColumnIfMissing('accounts', 'opening_paise', 'INTEGER NOT NULL DEFAULT 0');
+  addColumnIfMissing('debts', 'rate_pct', 'REAL NOT NULL DEFAULT 0');
+  addColumnIfMissing('debts', 'interest_start', 'TEXT');
+  addColumnIfMissing('transactions', 'tag', "TEXT NOT NULL DEFAULT ''");
+  widenRecurringDayLimit();
+  seedDefaults();
+}
+
+// Generic starter accounts and categories for a new install (only when the tables are empty).
+function seedDefaults(): void {
+  const hasAccounts = db.getFirstSync<{ n: number }>('SELECT COUNT(*) AS n FROM accounts');
+  if (!hasAccounts || hasAccounts.n === 0) {
+    for (const name of ['Bank', 'Cash']) {
+      db.runSync('INSERT INTO accounts (name) VALUES (?)', name);
+    }
+  }
+  const hasCats = db.getFirstSync<{ n: number }>('SELECT COUNT(*) AS n FROM categories');
+  if (!hasCats || hasCats.n === 0) {
+    // 'EMI / Debt', 'Savings' and 'Other income' are also used by the debt and goal features.
+    const income = ['Salary', 'Business', 'Other income'];
+    const expense = [
+      'Food',
+      'Transport',
+      'Rent',
+      'Bills',
+      'Shopping',
+      'Health',
+      'Education',
+      'Entertainment',
+      'EMI / Debt',
+      'Savings',
+      'Other',
+    ];
+    for (const name of income) db.runSync('INSERT INTO categories (name, kind) VALUES (?, ?)', name, 'income');
+    for (const name of expense) db.runSync('INSERT INTO categories (name, kind) VALUES (?, ?)', name, 'expense');
+  }
+}
+
+export interface Debt {
+  id: number;
+  name: string;
+  principalPaise: number;
+  note: string;
+  plannedPaise: number;
+  paidPaise: number;
+  nextMonth: string | null;
+  ratePct: number;
+  interestStart: string | null;
+}
+export interface DebtPayment { id: number; month: string; amountPaise: number; paid: boolean }
+
+export function listDebts(): Debt[] {
+  return db.getAllSync<Debt>(
+    `SELECT d.id, d.name, d.principal_paise AS principalPaise, d.note, d.rate_pct AS ratePct, d.interest_start AS interestStart,
+            COALESCE((SELECT SUM(amount_paise) FROM debt_payments p WHERE p.debt_id = d.id), 0) AS plannedPaise,
+            COALESCE((SELECT SUM(amount_paise) FROM debt_payments p WHERE p.debt_id = d.id AND p.paid = 1), 0) AS paidPaise,
+            (SELECT MIN(month) FROM debt_payments p WHERE p.debt_id = d.id AND p.paid = 0) AS nextMonth
+       FROM debts d ORDER BY d.id`,
+  );
+}
+
+export function listDebtPayments(debtId: number): DebtPayment[] {
+  return db
+    .getAllSync<{ id: number; month: string; amountPaise: number; paid: number }>(
+      'SELECT id, month, amount_paise AS amountPaise, paid FROM debt_payments WHERE debt_id = ? ORDER BY month, id',
+      debtId,
+    )
+    .map((p) => ({ ...p, paid: p.paid === 1 }));
+}
+
+// Ticking a payment records an expense (today, first account, "EMI / Debt" category) and links it;
+// unticking removes that expense again so Home's totals stay right.
+export function setPaymentPaid(id: number, paid: boolean, todayIso: string): void {
+  db.withTransactionSync(() => {
+    const p = db.getFirstSync<{ month: string; amount_paise: number; txn_id: number | null; name: string }>(
+      'SELECT p.month, p.amount_paise, p.txn_id, d.name FROM debt_payments p JOIN debts d ON d.id = p.debt_id WHERE p.id = ?',
+      id,
+    );
+    if (!p) return;
+    if (paid) {
+      if (p.txn_id !== null) return;
+      const cat =
+        db.getFirstSync<{ id: number }>("SELECT id FROM categories WHERE kind = 'expense' AND name = 'EMI / Debt'") ??
+        db.getFirstSync<{ id: number }>("SELECT id FROM categories WHERE kind = 'expense' ORDER BY id");
+      const acc = db.getFirstSync<{ id: number }>('SELECT id FROM accounts ORDER BY id');
+      if (!cat || !acc) {
+        db.runSync('UPDATE debt_payments SET paid = 1 WHERE id = ?', id);
+        return;
+      }
+      const r = db.runSync(
+        "INSERT INTO transactions (kind, amount_paise, category_id, account_id, date, note) VALUES ('expense', ?, ?, ?, ?, ?)",
+        p.amount_paise, cat.id, acc.id, todayIso, `Debt: ${p.name} (${p.month})`,
+      );
+      db.runSync('UPDATE debt_payments SET paid = 1, txn_id = ? WHERE id = ?', r.lastInsertRowId, id);
+    } else {
+      if (p.txn_id !== null) db.runSync('DELETE FROM transactions WHERE id = ?', p.txn_id);
+      db.runSync('UPDATE debt_payments SET paid = 0, txn_id = NULL WHERE id = ?', id);
+    }
+  });
+}
+
+export function getCategories(kind: Kind): Category[] {
+  return db.getAllSync<Category>('SELECT id, name, kind FROM categories WHERE kind = ? ORDER BY id', kind);
+}
+
+export function getAccounts(): Account[] {
+  return db.getAllSync<Account>('SELECT id, name FROM accounts ORDER BY id');
+}
+
+// Returns an error message, or null on success.
+function guard(fn: () => void): string | null {
+  try {
+    fn();
+    return null;
+  } catch (e) {
+    const msg = String(e);
+    if (msg.includes('UNIQUE')) return 'That name already exists.';
+    return 'Something went wrong. Please try again.';
+  }
+}
+
+export function addCategory(name: string, kind: Kind): string | null {
+  const n = name.trim();
+  if (!n) return 'Enter a name.';
+  return guard(() => db.runSync('INSERT INTO categories (name, kind) VALUES (?, ?)', n, kind));
+}
+
+export function renameCategory(id: number, name: string): string | null {
+  const n = name.trim();
+  if (!n) return 'Enter a name.';
+  return guard(() => db.runSync('UPDATE categories SET name = ? WHERE id = ?', n, id));
+}
+
+export function categoryUseCount(id: number): number {
+  const t = db.getFirstSync<{ n: number }>('SELECT COUNT(*) AS n FROM transactions WHERE category_id = ?', id)?.n ?? 0;
+  const r = db.getFirstSync<{ n: number }>('SELECT COUNT(*) AS n FROM recurring WHERE category_id = ?', id)?.n ?? 0;
+  return t + r;
+}
+
+export function deleteCategory(id: number): void {
+  db.runSync('DELETE FROM categories WHERE id = ?', id);
+}
+
+export function addAccount(name: string): string | null {
+  const n = name.trim();
+  if (!n) return 'Enter a name.';
+  return guard(() => db.runSync('INSERT INTO accounts (name) VALUES (?)', n));
+}
+
+export function renameAccount(id: number, name: string): string | null {
+  const n = name.trim();
+  if (!n) return 'Enter a name.';
+  return guard(() => db.runSync('UPDATE accounts SET name = ? WHERE id = ?', n, id));
+}
+
+export function accountUseCount(id: number): number {
+  const t = db.getFirstSync<{ n: number }>('SELECT COUNT(*) AS n FROM transactions WHERE account_id = ?', id)?.n ?? 0;
+  const r = db.getFirstSync<{ n: number }>('SELECT COUNT(*) AS n FROM recurring WHERE account_id = ?', id)?.n ?? 0;
+  const x = db.getFirstSync<{ n: number }>('SELECT COUNT(*) AS n FROM transfers WHERE from_account = ? OR to_account = ?', id, id)?.n ?? 0;
+  return t + r + x;
+}
+
+export interface Recurring {
+  id: number;
+  kind: Kind;
+  amountPaise: number;
+  categoryId: number;
+  categoryName: string;
+  accountId: number;
+  accountName: string;
+  day: number;
+  note: string;
+  active: boolean;
+}
+
+export function listRecurring(): Recurring[] {
+  return db
+    .getAllSync<Omit<Recurring, 'active'> & { active: number }>(
+      `SELECT r.id, r.kind, r.amount_paise AS amountPaise, r.category_id AS categoryId, c.name AS categoryName,
+              r.account_id AS accountId, a.name AS accountName, r.day, r.note, r.active
+         FROM recurring r JOIN categories c ON c.id = r.category_id JOIN accounts a ON a.id = r.account_id
+        ORDER BY r.day, r.id`,
+    )
+    .map((r) => ({ ...r, active: r.active === 1 }));
+}
+
+export function addRecurring(r: {
+  kind: Kind;
+  amountPaise: number;
+  categoryId: number;
+  accountId: number;
+  day: number;
+  note: string;
+}): void {
+  db.runSync(
+    'INSERT INTO recurring (kind, amount_paise, category_id, account_id, day, note, start_month) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    r.kind, r.amountPaise, r.categoryId, r.accountId, r.day, r.note, localMonth(),
+  );
+}
+
+export function updateRecurring(
+  id: number,
+  r: { kind: Kind; amountPaise: number; categoryId: number; accountId: number; day: number; note: string },
+): void {
+  db.runSync(
+    'UPDATE recurring SET kind = ?, amount_paise = ?, category_id = ?, account_id = ?, day = ?, note = ? WHERE id = ?',
+    r.kind, r.amountPaise, r.categoryId, r.accountId, r.day, r.note, id,
+  );
+}
+
+// Resuming starts again from the current month, so the months it was paused are not filled in afterwards.
+export function setRecurringActive(id: number, active: boolean): void {
+  if (active) db.runSync('UPDATE recurring SET active = 1, start_month = ? WHERE id = ?', localMonth(), id);
+  else db.runSync('UPDATE recurring SET active = 0 WHERE id = ?', id);
+}
+
+export function deleteRecurring(id: number): void {
+  db.runSync('DELETE FROM recurring_log WHERE recurring_id = ?', id);
+  db.runSync('DELETE FROM recurring WHERE id = ?', id);
+}
+
+function localMonth(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+}
+
+// Creates an entry for every active recurring item whose due date (since its start month)
+// has arrived and has not been created yet. Returns how many entries were added.
+export function applyDueRecurring(todayIso: string): number {
+  const thisMonth = todayIso.slice(0, 7);
+  let added = 0;
+  db.withTransactionSync(() => {
+    const items = db.getAllSync<{
+      id: number; kind: Kind; amount_paise: number; category_id: number; account_id: number;
+      day: number; note: string; start_month: string;
+    }>('SELECT id, kind, amount_paise, category_id, account_id, day, note, start_month FROM recurring WHERE active = 1');
+    for (const it of items) {
+      let [y, m] = it.start_month.split('-').map(Number);
+      for (;;) {
+        const month = `${y}-${String(m).padStart(2, '0')}`;
+        if (month > thisMonth) break;
+        const day = Math.min(it.day, new Date(y, m, 0).getDate()); // short months use their last day
+        const date = `${month}-${String(day).padStart(2, '0')}`;
+        if (date <= todayIso) {
+          const res = db.runSync('INSERT OR IGNORE INTO recurring_log (recurring_id, month) VALUES (?, ?)', it.id, month);
+          if (res.changes > 0) {
+            db.runSync(
+              'INSERT INTO transactions (kind, amount_paise, category_id, account_id, date, note) VALUES (?, ?, ?, ?, ?, ?)',
+              it.kind, it.amount_paise, it.category_id, it.account_id, date, it.note ? `${it.note} (recurring)` : 'Recurring',
+            );
+            added++;
+          }
+        }
+        m++;
+        if (m > 12) { m = 1; y++; }
+      }
+    }
+  });
+  return added;
+}
+
+export function deleteAccount(id: number): void {
+  db.runSync('DELETE FROM accounts WHERE id = ?', id);
+}
+
+export interface TxnInput {
+  kind: Kind;
+  amountPaise: number;
+  categoryId: number;
+  accountId: number;
+  date: string;
+  note: string;
+  tag?: string;
+}
+
+export function addTransaction(t: TxnInput): void {
+  db.runSync(
+    'INSERT INTO transactions (kind, amount_paise, category_id, account_id, date, note, tag) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    t.kind, t.amountPaise, t.categoryId, t.accountId, t.date, t.note, (t.tag ?? '').trim(),
+  );
+}
+
+// One bill shared between several categories: the parts must add up to the total. Saved all-or-nothing.
+export function addSplitTransactions(
+  t: Omit<TxnInput, 'amountPaise' | 'categoryId'>,
+  parts: { categoryId: number; amountPaise: number }[],
+  totalPaise: number,
+): string | null {
+  if (parts.length < 2) return 'Add at least two parts.';
+  if (parts.some((p) => !Number.isInteger(p.amountPaise) || p.amountPaise <= 0)) return 'Every part needs an amount.';
+  const sum = parts.reduce((a, p) => a + p.amountPaise, 0);
+  if (sum !== totalPaise) return 'The parts must add up to the total.';
+  const n = parts.length;
+  db.withTransactionSync(() => {
+    parts.forEach((p, i) => {
+      addTransaction({ ...t, categoryId: p.categoryId, amountPaise: p.amountPaise, note: `${t.note ? t.note + ' ' : ''}(split ${i + 1}/${n})` });
+    });
+  });
+  return null;
+}
+
+// Copies an entry to another date (usually today). Returns false when the entry does not exist.
+export function duplicateTransaction(id: number, dateIso: string): boolean {
+  const r = db.runSync(
+    `INSERT INTO transactions (kind, amount_paise, category_id, account_id, date, note, tag)
+     SELECT kind, amount_paise, category_id, account_id, ?, note, tag FROM transactions WHERE id = ?`,
+    dateIso, id,
+  );
+  return r.changes > 0;
+}
+
+export interface Template { kind: Kind; amountPaise: number; categoryId: number; categoryName: string; accountId: number; note: string; tag: string }
+
+// The entries you repeat most recently, one per distinct combination, for one-tap re-entry.
+export function recentTemplates(kind: Kind, limit = 6): Template[] {
+  return db.getAllSync<Template>(
+    `SELECT t.kind, t.amount_paise AS amountPaise, t.category_id AS categoryId, c.name AS categoryName,
+            t.account_id AS accountId, t.note, t.tag
+       FROM transactions t JOIN categories c ON c.id = t.category_id
+      WHERE t.kind = ? AND t.note NOT LIKE '%(recurring)' AND t.note NOT LIKE '%(split %'
+      GROUP BY t.category_id, t.account_id, t.amount_paise, t.note, t.tag
+      ORDER BY MAX(t.id) DESC LIMIT ?`,
+    kind, limit,
+  );
+}
+
+export function listTags(): string[] {
+  return db.getAllSync<{ tag: string }>("SELECT tag FROM transactions WHERE tag <> '' GROUP BY tag ORDER BY MAX(id) DESC").map((r) => r.tag);
+}
+
+export function expenseByTag(monthPrefix: string): { name: string; paise: number }[] {
+  return db.getAllSync<{ name: string; paise: number }>(
+    `SELECT tag AS name, SUM(amount_paise) AS paise FROM transactions
+      WHERE kind = 'expense' AND tag <> '' AND date LIKE ? GROUP BY tag ORDER BY paise DESC`,
+    `${monthPrefix}%`,
+  );
+}
+
+// Deleting an expense that came from a debt payment also marks that payment as unpaid.
+export function deleteTransaction(id: number): void {
+  db.withTransactionSync(() => {
+    db.runSync('UPDATE debt_payments SET paid = 0, txn_id = NULL WHERE txn_id = ?', id);
+    db.runSync('DELETE FROM goal_moves WHERE txn_id = ?', id);
+    db.runSync('DELETE FROM transactions WHERE id = ?', id);
+  });
+}
+
+export function updateTransaction(id: number, t: TxnInput): void {
+  db.runSync(
+    'UPDATE transactions SET kind = ?, amount_paise = ?, category_id = ?, account_id = ?, date = ?, note = ?, tag = ? WHERE id = ?',
+    t.kind, t.amountPaise, t.categoryId, t.accountId, t.date, t.note, (t.tag ?? '').trim(), id,
+  );
+  db.runSync('UPDATE goal_moves SET amount_paise = CASE WHEN amount_paise < 0 THEN -? ELSE ? END WHERE txn_id = ?', t.amountPaise, t.amountPaise, id);
+}
+
+export function listTransactions(monthPrefix?: string): Txn[] {
+  const where = monthPrefix ? 'WHERE t.date LIKE ?' : '';
+  const args = monthPrefix ? [`${monthPrefix}%`] : [];
+  return db.getAllSync<Txn>(
+    `SELECT t.id, t.kind, t.amount_paise AS amountPaise, t.category_id AS categoryId,
+            c.name AS categoryName, t.account_id AS accountId, a.name AS accountName,
+            t.date, t.note, t.tag
+       FROM transactions t
+       JOIN categories c ON c.id = t.category_id
+       JOIN accounts a ON a.id = t.account_id
+       ${where}
+      ORDER BY t.date DESC, t.id DESC`,
+    ...args,
+  );
+}
+
+export function monthSummary(monthPrefix: string): { incomePaise: number; expensePaise: number } {
+  const row = db.getFirstSync<{ income: number | null; expense: number | null }>(
+    `SELECT
+       SUM(CASE WHEN kind = 'income' THEN amount_paise END) AS income,
+       SUM(CASE WHEN kind = 'expense' THEN amount_paise END) AS expense
+     FROM transactions WHERE date LIKE ?`,
+    `${monthPrefix}%`,
+  );
+  return { incomePaise: row?.income ?? 0, expensePaise: row?.expense ?? 0 };
+}
+
+export function expenseByCategory(monthPrefix: string): { name: string; paise: number }[] {
+  return db.getAllSync<{ name: string; paise: number }>(
+    `SELECT c.name AS name, SUM(t.amount_paise) AS paise
+       FROM transactions t JOIN categories c ON c.id = t.category_id
+      WHERE t.kind = 'expense' AND t.date LIKE ?
+      GROUP BY c.id ORDER BY paise DESC`,
+    `${monthPrefix}%`,
+  );
+}
+
+// ---------- Settings (key/value) ----------
+export function getSetting(key: string): string | null {
+  return db.getFirstSync<{ value: string }>('SELECT value FROM settings WHERE key = ?', key)?.value ?? null;
+}
+
+export function setSetting(key: string, value: string): void {
+  db.runSync('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', key, value);
+}
+
+// ---------- Budgets ----------
+export interface BudgetRow { categoryId: number; name: string; limitPaise: number | null; spentPaise: number }
+
+export function budgetRows(monthPrefix: string): BudgetRow[] {
+  return db.getAllSync<BudgetRow>(
+    `SELECT c.id AS categoryId, c.name AS name, b.limit_paise AS limitPaise,
+            COALESCE((SELECT SUM(t.amount_paise) FROM transactions t
+                       WHERE t.category_id = c.id AND t.kind = 'expense' AND t.date LIKE ?), 0) AS spentPaise
+       FROM categories c LEFT JOIN budgets b ON b.category_id = c.id
+      WHERE c.kind = 'expense' ORDER BY c.id`,
+    `${monthPrefix}%`,
+  );
+}
+
+export function setBudget(categoryId: number, limitPaise: number | null): void {
+  if (limitPaise === null) db.runSync('DELETE FROM budgets WHERE category_id = ?', categoryId);
+  else
+    db.runSync(
+      'INSERT INTO budgets (category_id, limit_paise) VALUES (?, ?) ON CONFLICT(category_id) DO UPDATE SET limit_paise = excluded.limit_paise',
+      categoryId,
+      limitPaise,
+    );
+}
+
+// ---------- Savings goals ----------
+export interface Goal { id: number; name: string; targetPaise: number; savedPaise: number }
+
+export function listGoals(): Goal[] {
+  return db.getAllSync<Goal>(
+    `SELECT g.id, g.name, g.target_paise AS targetPaise,
+            g.saved_paise + COALESCE((SELECT SUM(m.amount_paise) FROM goal_moves m WHERE m.goal_id = g.id), 0) AS savedPaise
+       FROM goals g ORDER BY g.id`,
+  );
+}
+
+export function addGoal(name: string, targetPaise: number): string | null {
+  const n = name.trim();
+  if (!n) return 'Enter a name.';
+  return guard(() => db.runSync('INSERT INTO goals (name, target_paise) VALUES (?, ?)', n, targetPaise));
+}
+
+export function updateGoal(id: number, name: string, targetPaise: number): string | null {
+  const n = name.trim();
+  if (!n) return 'Enter a name.';
+  return guard(() => db.runSync('UPDATE goals SET name = ?, target_paise = ? WHERE id = ?', n, targetPaise, id));
+}
+
+// Putting money into a goal records a "Savings" expense; taking it out records "Other income".
+// Both entries are linked, so deleting or editing them in Entries keeps the goal balance right.
+// Returns an error message, or null on success.
+export function moveGoalMoney(goalId: number, deltaPaise: number, todayIso: string): string | null {
+  const goal = listGoals().find((g) => g.id === goalId);
+  if (!goal) return 'That goal no longer exists.';
+  if (deltaPaise < 0 && -deltaPaise > goal.savedPaise) return `Only ${goal.savedPaise / 100} is saved in this goal.`;
+  const kind: Kind = deltaPaise > 0 ? 'expense' : 'income';
+  const catId = categoryIdByName(kind, deltaPaise > 0 ? 'Savings' : 'Other income');
+  const accId = firstAccountId();
+  if (catId === null || accId === null) return 'Add a category and an account first.';
+  db.withTransactionSync(() => {
+    const t = db.runSync(
+      'INSERT INTO transactions (kind, amount_paise, category_id, account_id, date, note) VALUES (?, ?, ?, ?, ?, ?)',
+      kind, Math.abs(deltaPaise), catId, accId, todayIso, `${deltaPaise > 0 ? 'Saved to' : 'Taken from'} ${goal.name}`,
+    );
+    db.runSync('INSERT INTO goal_moves (goal_id, amount_paise, txn_id, date) VALUES (?, ?, ?, ?)', goalId, deltaPaise, t.lastInsertRowId, todayIso);
+  });
+  return null;
+}
+
+function categoryIdByName(kind: Kind, name: string): number | null {
+  const row =
+    db.getFirstSync<{ id: number }>('SELECT id FROM categories WHERE kind = ? AND name = ?', kind, name) ??
+    db.getFirstSync<{ id: number }>('SELECT id FROM categories WHERE kind = ? ORDER BY id', kind);
+  return row?.id ?? null;
+}
+
+function firstAccountId(): number | null {
+  return db.getFirstSync<{ id: number }>('SELECT id FROM accounts ORDER BY id')?.id ?? null;
+}
+
+// Entries already recorded for the goal stay in the list; only the goal and its links go.
+export function deleteGoal(id: number): void {
+  db.runSync('DELETE FROM goal_moves WHERE goal_id = ?', id);
+  db.runSync('DELETE FROM goals WHERE id = ?', id);
+}
+
+// ---------- Reports ----------
+export function monthlyTotals(endMonth: string, count: number): { month: string; incomePaise: number; expensePaise: number }[] {
+  let [y, m] = endMonth.split('-').map(Number);
+  const out: { month: string; incomePaise: number; expensePaise: number }[] = [];
+  for (let i = 0; i < count; i++) {
+    const month = `${y}-${String(m).padStart(2, '0')}`;
+    out.unshift({ month, ...monthSummary(month) });
+    m--;
+    if (m < 1) { m = 12; y--; }
+  }
+  return out;
+}
+
+// ---------- Backup and restore ----------
+const BACKUP_TABLES = [
+  'accounts', 'categories', 'transactions', 'debts', 'debt_payments',
+  'recurring', 'recurring_log', 'budgets', 'goals', 'transfers', 'goal_moves',
+];
+// Tables added after the first release: an older backup may not have them.
+const OPTIONAL_TABLES = ['transfers', 'goal_moves'];
+
+export function exportAll(): string {
+  const tables: Record<string, unknown[]> = {};
+  for (const t of BACKUP_TABLES) tables[t] = tableExists(t) ? db.getAllSync(`SELECT * FROM ${t}`) : [];
+  return JSON.stringify({ app: 'IncomeTracker', version: 1, exportedAt: new Date().toISOString(), tables });
+}
+
+// Replaces all data with the backup. Returns an error message, or null on success.
+export function importAll(json: string): string | null {
+  let data: { app?: string; tables?: Record<string, Record<string, unknown>[]> };
+  try {
+    data = JSON.parse(json);
+  } catch {
+    return 'This file is not a valid backup.';
+  }
+  if (data.app !== 'IncomeTracker' || !data.tables) return 'This file is not a Kanakku backup.';
+  for (const t of BACKUP_TABLES) {
+    if (!Array.isArray(data.tables[t])) {
+      if (OPTIONAL_TABLES.includes(t)) data.tables[t] = [];
+      else return `The backup is missing "${t}".`;
+    }
+  }
+  try {
+    db.withTransactionSync(() => {
+      for (const t of [...BACKUP_TABLES].reverse()) db.runSync(`DELETE FROM ${t}`);
+      for (const t of BACKUP_TABLES) {
+        for (const row of data.tables![t]) {
+          const cols = Object.keys(row);
+          if (!cols.every((c) => /^[a-z_]+$/.test(c))) throw new Error('bad column');
+          db.runSync(
+            `INSERT INTO ${t} (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`,
+            ...(cols.map((c) => row[c]) as (string | number | null)[]),
+          );
+        }
+      }
+    });
+  } catch {
+    return 'The backup could not be restored. Your current data was left unchanged.';
+  }
+  return null;
+}
+
+// Erases everything the app stores in its database and puts back the generic starter categories and accounts.
+// The PIN, reminders and files are removed by deleteEverything in src/privacy.ts.
+export function deleteAllData(): void {
+  db.withTransactionSync(() => {
+    for (const t of [...BACKUP_TABLES].reverse()) db.runSync(`DELETE FROM ${t}`);
+    db.runSync('DELETE FROM settings');
+    seedDefaults();
+  });
+}
+
+// ---------- Debts: editing and interest ----------
+export interface DebtInput { name: string; principalPaise: number; note: string; ratePct: number; interestStart: string | null }
+
+export function addDebt(d: DebtInput): string | null {
+  return guard(() =>
+    db.runSync(
+      'INSERT INTO debts (name, principal_paise, note, rate_pct, interest_start) VALUES (?, ?, ?, ?, ?)',
+      d.name, d.principalPaise, d.note, d.ratePct, d.interestStart,
+    ),
+  );
+}
+
+export function updateDebt(id: number, d: DebtInput): string | null {
+  return guard(() =>
+    db.runSync(
+      'UPDATE debts SET name = ?, principal_paise = ?, note = ?, rate_pct = ?, interest_start = ? WHERE id = ?',
+      d.name, d.principalPaise, d.note, d.ratePct, d.interestStart, id,
+    ),
+  );
+}
+
+// Removes the debt, its payments and any expense entries those payments created.
+export function deleteDebt(id: number): void {
+  db.withTransactionSync(() => {
+    db.runSync('DELETE FROM transactions WHERE id IN (SELECT txn_id FROM debt_payments WHERE debt_id = ? AND txn_id IS NOT NULL)', id);
+    db.runSync('DELETE FROM debt_payments WHERE debt_id = ?', id);
+    db.runSync('DELETE FROM debts WHERE id = ?', id);
+  });
+}
+
+export function addPayment(debtId: number, month: string, amountPaise: number): void {
+  db.runSync('INSERT INTO debt_payments (debt_id, month, amount_paise) VALUES (?, ?, ?)', debtId, month, amountPaise);
+}
+
+export function updatePayment(id: number, month: string, amountPaise: number): void {
+  db.withTransactionSync(() => {
+    db.runSync('UPDATE debt_payments SET month = ?, amount_paise = ? WHERE id = ?', month, amountPaise, id);
+    db.runSync(
+      'UPDATE transactions SET amount_paise = ? WHERE id = (SELECT txn_id FROM debt_payments WHERE id = ? AND txn_id IS NOT NULL)',
+      amountPaise, id,
+    );
+  });
+}
+
+export function deletePayment(id: number): void {
+  db.withTransactionSync(() => {
+    db.runSync('DELETE FROM transactions WHERE id = (SELECT txn_id FROM debt_payments WHERE id = ? AND txn_id IS NOT NULL)', id);
+    db.runSync('DELETE FROM debt_payments WHERE id = ?', id);
+  });
+}
+
+// Simple interest, counting months inclusively from the start month to the payment month, in whole rupees.
+export function payoffWithInterest(principalPaise: number, ratePct: number, startMonth: string, payMonth: string): number {
+  const [sy, sm] = startMonth.split('-').map(Number);
+  const [py, pm] = payMonth.split('-').map(Number);
+  const months = Math.max(0, (py - sy) * 12 + (pm - sm) + 1);
+  const interestRupees = Math.round(((principalPaise / 100) * ratePct * months) / 1200);
+  return principalPaise + interestRupees * 100;
+}
+
+// For a debt with a rate and a single unpaid payment, sets that payment to principal plus interest.
+// Returns false when the debt does not qualify.
+export function recalcInterest(debtId: number): boolean {
+  const d = db.getFirstSync<{ principal_paise: number; rate_pct: number; interest_start: string | null }>(
+    'SELECT principal_paise, rate_pct, interest_start FROM debts WHERE id = ?', debtId,
+  );
+  const pays = db.getAllSync<{ id: number; month: string; paid: number }>('SELECT id, month, paid FROM debt_payments WHERE debt_id = ?', debtId);
+  if (!d || d.rate_pct <= 0 || !d.interest_start || pays.length !== 1 || pays[0].paid === 1) return false;
+  updatePayment(pays[0].id, pays[0].month, payoffWithInterest(d.principal_paise, d.rate_pct, d.interest_start, pays[0].month));
+  return true;
+}
+
+// ---------- Account balances and transfers ----------
+export interface AccountBalance { id: number; name: string; openingPaise: number; balancePaise: number }
+export interface Transfer { id: number; fromName: string; toName: string; amountPaise: number; date: string; note: string }
+
+export function listAccountBalances(): AccountBalance[] {
+  return db.getAllSync<AccountBalance>(
+    `SELECT a.id, a.name, a.opening_paise AS openingPaise,
+            a.opening_paise
+            + COALESCE((SELECT SUM(CASE WHEN t.kind = 'income' THEN t.amount_paise ELSE -t.amount_paise END) FROM transactions t WHERE t.account_id = a.id), 0)
+            - COALESCE((SELECT SUM(x.amount_paise) FROM transfers x WHERE x.from_account = a.id), 0)
+            + COALESCE((SELECT SUM(x.amount_paise) FROM transfers x WHERE x.to_account = a.id), 0) AS balancePaise
+       FROM accounts a ORDER BY a.id`,
+  );
+}
+
+export function setOpeningBalance(accountId: number, paise: number): void {
+  db.runSync('UPDATE accounts SET opening_paise = ? WHERE id = ?', paise, accountId);
+}
+
+export function addTransfer(t: { fromId: number; toId: number; amountPaise: number; date: string; note: string }): string | null {
+  if (t.fromId === t.toId) return 'Choose two different accounts.';
+  db.runSync(
+    'INSERT INTO transfers (from_account, to_account, amount_paise, date, note) VALUES (?, ?, ?, ?, ?)',
+    t.fromId, t.toId, t.amountPaise, t.date, t.note,
+  );
+  return null;
+}
+
+export function listTransfers(): Transfer[] {
+  return db.getAllSync<Transfer>(
+    `SELECT x.id, f.name AS fromName, t.name AS toName, x.amount_paise AS amountPaise, x.date, x.note
+       FROM transfers x JOIN accounts f ON f.id = x.from_account JOIN accounts t ON t.id = x.to_account
+      ORDER BY x.date DESC, x.id DESC LIMIT 30`,
+  );
+}
+
+export function deleteTransfer(id: number): void {
+  db.runSync('DELETE FROM transfers WHERE id = ?', id);
+}
+
+// ---------- Reminder support ----------
+export interface DueDebtMonth { month: string; items: { name: string; amountPaise: number }[] }
+
+// Unpaid debt payments from the given month onward, grouped by month.
+export function unpaidDebtMonths(fromMonth: string): DueDebtMonth[] {
+  const rows = db.getAllSync<{ month: string; name: string; amountPaise: number }>(
+    `SELECT p.month, d.name, p.amount_paise AS amountPaise
+       FROM debt_payments p JOIN debts d ON d.id = p.debt_id
+      WHERE p.paid = 0 AND p.month >= ? ORDER BY p.month, d.name`,
+    fromMonth,
+  );
+  const out: DueDebtMonth[] = [];
+  for (const r of rows) {
+    let g = out[out.length - 1];
+    if (!g || g.month !== r.month) {
+      g = { month: r.month, items: [] };
+      out.push(g);
+    }
+    g.items.push({ name: r.name, amountPaise: r.amountPaise });
+  }
+  return out;
+}
+
+export function hasAnyTransaction(): boolean {
+  return (db.getFirstSync<{ n: number }>('SELECT COUNT(*) AS n FROM transactions')?.n ?? 0) > 0;
+}
+
+// ---------- Home: what is still coming this month ----------
+export interface PendingRecurring { id: number; kind: Kind; amountPaise: number; categoryName: string; day: number; note: string }
+
+// Active recurring items that have not yet created their entry for the month (their day is still ahead).
+export function pendingRecurring(month: string): PendingRecurring[] {
+  return db.getAllSync<PendingRecurring>(
+    `SELECT r.id, r.kind, r.amount_paise AS amountPaise, c.name AS categoryName, r.day, r.note
+       FROM recurring r JOIN categories c ON c.id = r.category_id
+      WHERE r.active = 1 AND r.start_month <= ?
+        AND NOT EXISTS (SELECT 1 FROM recurring_log l WHERE l.recurring_id = r.id AND l.month = ?)
+      ORDER BY r.day, r.id`,
+    month,
+    month,
+  );
+}
+
+// ---------- Undo: take a copy of what a delete removes, put it back with the same ids ----------
+export type Snapshot = { table: string; rows: Record<string, unknown>[] }[];
+export type SnapshotKind = 'debt' | 'payment' | 'recurring' | 'goal' | 'category' | 'account' | 'transfer' | 'transaction';
+
+function rowsOf(table: string, where: string, ...args: (string | number)[]): Record<string, unknown>[] {
+  return db.getAllSync<Record<string, unknown>>(`SELECT * FROM ${table} WHERE ${where}`, ...args);
+}
+
+// Call this BEFORE deleting. Parent rows come first so they are restored first.
+export function takeSnapshot(kind: SnapshotKind, id: number): Snapshot {
+  switch (kind) {
+    case 'debt': {
+      const pays = rowsOf('debt_payments', 'debt_id = ?', id);
+      const txnIds = pays.map((p) => p.txn_id).filter((x): x is number => typeof x === 'number');
+      const txns = txnIds.length ? rowsOf('transactions', `id IN (${txnIds.join(',')})`) : [];
+      return [
+        { table: 'transactions', rows: txns }, { table: 'debts', rows: rowsOf('debts', 'id = ?', id) },
+        { table: 'debt_payments', rows: pays },
+      ];
+    }
+    case 'payment': {
+      const pays = rowsOf('debt_payments', 'id = ?', id);
+      const tid = pays[0]?.txn_id;
+      return [{ table: 'transactions', rows: typeof tid === 'number' ? rowsOf('transactions', 'id = ?', tid) : [] }, { table: 'debt_payments', rows: pays }];
+    }
+    case 'transaction':
+      return [
+        { table: 'transactions', rows: rowsOf('transactions', 'id = ?', id) },
+        { table: 'goal_moves', rows: rowsOf('goal_moves', 'txn_id = ?', id) },
+        { table: 'debt_payments', rows: rowsOf('debt_payments', 'txn_id = ?', id) },
+      ];
+    case 'recurring':
+      return [{ table: 'recurring', rows: rowsOf('recurring', 'id = ?', id) }, { table: 'recurring_log', rows: rowsOf('recurring_log', 'recurring_id = ?', id) }];
+    case 'goal':
+      return [{ table: 'goals', rows: rowsOf('goals', 'id = ?', id) }, { table: 'goal_moves', rows: rowsOf('goal_moves', 'goal_id = ?', id) }];
+    case 'category':
+      return [{ table: 'categories', rows: rowsOf('categories', 'id = ?', id) }, { table: 'budgets', rows: rowsOf('budgets', 'category_id = ?', id) }];
+    case 'account':
+      return [{ table: 'accounts', rows: rowsOf('accounts', 'id = ?', id) }];
+    case 'transfer':
+      return [{ table: 'transfers', rows: rowsOf('transfers', 'id = ?', id) }];
+  }
+}
+
+export function restoreSnapshot(snap: Snapshot): void {
+  db.withTransactionSync(() => {
+    for (const { table, rows } of snap) {
+      for (const row of rows) {
+        const cols = Object.keys(row);
+        db.runSync(
+          `INSERT OR REPLACE INTO ${table} (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`,
+          ...(cols.map((c) => row[c]) as (string | number | null)[]),
+        );
+      }
+    }
+  });
+}
+
+// ---------- Export to a spreadsheet (CSV) ----------
+function csvCell(v: string | number): string {
+  const s = String(v);
+  const safe = /^[=+@-]/.test(s) && typeof v === 'string' ? `'${s}` : s; // stop spreadsheet formulas in notes
+  return /[",\n\r]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
+}
+
+// UTF-8 BOM first so Excel shows rupee names and Tamil text correctly.
+export function toCsv(rows: (string | number)[][]): string {
+  return '\uFEFF' + rows.map((r) => r.map(csvCell).join(',')).join('\r\n') + '\r\n';
+}
+
+const rupeeText = (paise: number): string => (paise / 100).toFixed(2);
+
+export function entriesCsv(monthPrefix?: string): string {
+  const rows: (string | number)[][] = [['Date', 'Type', 'Category', 'Account', 'Amount (Rs)', 'Note', 'Tag']];
+  for (const t of listTransactions(monthPrefix).slice().reverse()) {
+    rows.push([t.date, t.kind === 'income' ? 'Income' : 'Expense', t.categoryName, t.accountName, rupeeText(t.amountPaise), t.note, t.tag]);
+  }
+  return toCsv(rows);
+}
+
+export function debtsCsv(): string {
+  const rows: (string | number)[][] = [['Debt', 'Month', 'Amount (Rs)', 'Paid']];
+  for (const d of listDebts()) {
+    for (const p of listDebtPayments(d.id)) rows.push([d.name, p.month, rupeeText(p.amountPaise), p.paid ? 'Yes' : 'No']);
+  }
+  return toCsv(rows);
+}
+
+// ---------- First run ----------
+export function needsWelcome(): boolean {
+  return getSetting('welcomed') === null;
+}
+
+export function markWelcomed(): void {
+  setSetting('welcomed', '1');
+}
