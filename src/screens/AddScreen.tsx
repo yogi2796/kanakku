@@ -1,12 +1,17 @@
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { useFocusEffect, useNavigation } from '@react-navigation/native';
+import { useFocusEffect, useNavigation, useRoute } from '@react-navigation/native';
+import { Ionicons } from '@expo/vector-icons';
 import AmountInput, { cleanAmount, groupIndian } from '../components/AmountInput';
 import CategoryPicker, { categoryLabel } from '../components/CategoryPicker';
 import DateField from '../components/DateField';
 import TagField from '../components/TagField';
-import { Account, Category, Kind, Template, addSplitTransactions, addTransaction, getAccounts, getCategories, getSetting, recentTemplates, setSetting } from '../db';
-import { parseToPaise, rupees, todayIso } from '../format';
+import FriendSplit, { FriendSplitState, computeShares } from '../components/FriendSplit';
+import { namesText } from '../split';
+import SmsPaste from '../components/SmsPaste';
+import { SmsEntry, categoryHint } from '../sms';
+import { Account, Category, Kind, Template, addFriendSplit, addSplitTransactions, addTransaction, getAccounts, getCategories, getSetting, hasSimilarEntry, lentPeople, smsCategoryGuess, recentTemplates, setSetting } from '../db';
+import { dayLabel, parseToPaise, rupees, todayIso } from '../format';
 import { Button, Chip } from '../components/ui';
 import { success } from '../haptics';
 import { showToast } from '../toast';
@@ -28,6 +33,30 @@ export default function AddScreen() {
   const [split, setSplit] = useState(false);
   const [parts, setParts] = useState<{ categoryId: number | null; amount: string }[]>([{ categoryId: null, amount: '' }, { categoryId: null, amount: '' }]);
   const [formKey, setFormKey] = useState(0); // new key = fresh TagField
+  const [friendsOn, setFriendsOn] = useState(false);
+  const [friendSplit, setFriendSplit] = useState<FriendSplitState>({ friends: [], includeMe: true, equal: true });
+  const [people, setPeople] = useState<{ person: string; phone: string }[]>([]);
+  const [smsOpen, setSmsOpen] = useState(false);
+  const [smsDigits, setSmsDigits] = useState<string | null>(null); // last digits of the account in the pasted SMS
+  const [smsFilled, setSmsFilled] = useState(false);
+  // What an SMS filled in for the other kind, applied once that kind's categories have loaded.
+  const pending = useRef<{ kind: Kind; categoryId: number | null; accountId: number | null; date: string } | null>(null);
+
+  // Other screens can open this one ready to split a bill: navigate('Add', { friends: true }).
+  const route = useRoute();
+  const wantFriends = (route.params as { friends?: boolean } | undefined)?.friends;
+  const [seenFriends, setSeenFriends] = useState<boolean | undefined>(undefined);
+  if (wantFriends !== seenFriends) {
+    setSeenFriends(wantFriends);
+    if (wantFriends) {
+      setKind('expense');
+      setSplit(false);
+      setFriendsOn(true);
+    }
+  }
+  useEffect(() => {
+    if (wantFriends) navigation.setParams({ friends: undefined } as never);
+  }, [wantFriends, navigation]);
 
   // Start on the category and account used last time, when they still exist.
   const load = useCallback((k: Kind) => {
@@ -40,6 +69,7 @@ export default function AddScreen() {
     const lastAcc = Number(getSetting('last_account'));
     setAccountId(accs.find((a) => a.id === lastAcc)?.id ?? accs[0]?.id ?? null);
     setRecent(recentTemplates(k, 5));
+    setPeople(lentPeople());
     const mains = cats.filter((c) => c.parentId === null);
     setParts([{ categoryId: mains[0]?.id ?? null, amount: '' }, { categoryId: mains[1]?.id ?? mains[0]?.id ?? null, amount: '' }]);
     setFormKey((n) => n + 1);
@@ -48,11 +78,56 @@ export default function AddScreen() {
   useFocusEffect(
     useCallback(() => {
       load(kind);
-      setDate(todayIso());
+      const p = pending.current;
+      if (p && p.kind === kind) {
+        if (p.categoryId !== null) setCategoryId(p.categoryId);
+        if (p.accountId !== null) setAccountId(p.accountId);
+        setDate(p.date);
+        pending.current = null;
+      } else {
+        setDate(todayIso());
+      }
       const t = setTimeout(() => amountRef.current?.focus(), 200);
       return () => clearTimeout(t);
     }, [kind, load]),
   );
+
+  const fillFromSms = (e: SmsEntry, text: string): string => {
+    const today = todayIso();
+    const d = e.date && e.date <= today ? e.date : today;
+    const cat = smsCategoryGuess(e.party, e.kind, categoryHint(e.party, text, e.kind));
+    const remembered = e.accountDigits ? Number(getSetting(`sms_acc_${e.accountDigits}`)) : NaN;
+    const acc = accounts.find((a) => a.id === remembered)?.id ?? (e.accountDigits ? accounts.find((a) => a.name.includes(e.accountDigits as string))?.id : undefined) ?? null;
+    setSplit(false);
+    setFriendsOn(false);
+    setAmount(String(e.amountPaise / 100));
+    setNote(e.party);
+    setSmsDigits(e.accountDigits);
+    setSmsFilled(true);
+    if (e.kind === kind) {
+      if (cat !== null) setCategoryId(cat);
+      if (acc !== null) setAccountId(acc);
+      setDate(d);
+    } else {
+      pending.current = { kind: e.kind, categoryId: cat, accountId: acc, date: d };
+      setKind(e.kind);
+    }
+    const parts = [
+      `${e.kind === 'income' ? 'Received' : 'Paid'} ${rupees(e.amountPaise)}`,
+      e.party ? `${e.kind === 'income' ? 'from' : 'to'} ${e.party}` : '',
+      /^(today|yesterday)$/i.test(dayLabel(d, today)) ? dayLabel(d, today).toLowerCase() : `on ${dayLabel(d, today)}`,
+      e.accountDigits ? `· account ••${e.accountDigits}` : '',
+    ].filter(Boolean);
+    return `${parts.join(' ')}. Check the category and account, then save.${cat === null ? ' Pick a category: this one is new.' : ''}`;
+  };
+
+  // Remembers which account an SMS's last digits belong to, for next time.
+  const rememberSmsAccount = () => {
+    if (smsDigits && accountId !== null) setSetting(`sms_acc_${smsDigits}`, String(accountId));
+    setSmsDigits(null);
+    setSmsFilled(false);
+    setSmsOpen(false);
+  };
 
   const save = () => {
     const paise = parseToPaise(amount);
@@ -61,6 +136,35 @@ export default function AddScreen() {
       return;
     }
     if (categoryId === null || accountId === null) return;
+    if (friendsOn && kind === 'expense') {
+      const shares = computeShares(paise, friendSplit);
+      if (typeof shares === 'string') {
+        Alert.alert('Check the split', shares);
+        return;
+      }
+      const r = addFriendSplit({
+        totalPaise: paise, mePaise: shares.mePaise, categoryId, accountId, date, note: note.trim(), tag,
+        friends: friendSplit.friends.map((f, i) => ({ person: f.person, phone: f.phone, amountPaise: shares.friendsPaise[i] })),
+      });
+      if (typeof r === 'string') {
+        Alert.alert('Cannot save the split', r);
+        return;
+      }
+      setSetting(`last_cat_${kind}`, String(categoryId));
+      setSetting('last_account', String(accountId));
+      rememberSmsAccount();
+      const owed = shares.friendsPaise.reduce((t, x) => t + x, 0);
+      const names = namesText(friendSplit.friends.map((f) => f.person));
+      showToast(`Split saved: ${names} ${friendSplit.friends.length === 1 ? 'owes' : 'owe'} you ${rupees(owed)}`);
+      success();
+      setAmount('');
+      setNote('');
+      setTag('');
+      setFriendsOn(false);
+      setFriendSplit({ friends: [], includeMe: true, equal: true });
+      if (navigation.canGoBack()) navigation.goBack();
+      return;
+    }
     if (split) {
       const ps = parts.map((p) => ({ categoryId: p.categoryId, amountPaise: parseToPaise(p.amount) }));
       if (ps.some((p) => p.categoryId === null || p.amountPaise === null)) {
@@ -77,6 +181,7 @@ export default function AddScreen() {
         return;
       }
       setSetting('last_account', String(accountId));
+      rememberSmsAccount();
       showToast(`Split saved: ${rupees(paise)} in ${ps.length} parts`);
       success();
       setAmount('');
@@ -87,6 +192,7 @@ export default function AddScreen() {
       return;
     }
     addTransaction({ kind, amountPaise: paise, categoryId, accountId, date, note: note.trim(), tag });
+    rememberSmsAccount();
     setSetting(`last_cat_${kind}`, String(categoryId));
     setSetting('last_account', String(accountId));
     const catName = categoryLabel(categories, categoryId);
@@ -121,7 +227,17 @@ export default function AddScreen() {
         ))}
       </View>
 
-      {recent.length > 0 && (
+      {smsOpen ? (
+        <SmsPaste onFill={fillFromSms} onClose={() => setSmsOpen(false)} />
+      ) : (
+        <Pressable style={styles.smsBtn} onPress={() => setSmsOpen(true)} accessibilityRole="button">
+          <Ionicons name="chatbox-ellipses-outline" size={18} color={colors.accent} />
+          <Text style={styles.smsBtnText}>Paste a bank SMS</Text>
+          <Text style={styles.smsBtnSub}>fills this in for you</Text>
+        </Pressable>
+      )}
+
+      {recent.length > 0 && !smsFilled && (
         <View>
           <Text style={styles.label}>Repeat a recent entry</Text>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips} keyboardShouldPersistTaps="handled">
@@ -163,9 +279,21 @@ export default function AddScreen() {
         <>
           <Text style={styles.label}>Category</Text>
           <CategoryPicker categories={categories} value={categoryId} onChange={setCategoryId} />
-          <Chip label="Split between categories" onPress={() => setSplit(true)} />
+          {!friendsOn ? (
+            <View style={styles.chips}>
+              <Chip label="Split between categories" onPress={() => setSplit(true)} />
+              {kind === 'expense' ? <Chip label="Split with friends" onPress={() => setFriendsOn(true)} /> : null}
+            </View>
+          ) : null}
         </>
       )}
+
+      {friendsOn && kind === 'expense' && !split ? (
+        <>
+          <FriendSplit totalPaise={total} state={friendSplit} onChange={setFriendSplit} people={people} categoryName={categoryLabel(categories, categoryId)} />
+          <Button title="Not split with friends" variant="secondary" onPress={() => setFriendsOn(false)} />
+        </>
+      ) : null}
 
       <Text style={styles.label}>Account</Text>
       <View style={styles.chips}>
@@ -182,7 +310,10 @@ export default function AddScreen() {
 
       <TagField key={formKey} value={tag} onChange={setTag} />
 
-      <Button title={kind === 'income' ? 'Save income' : 'Save expense'} onPress={save} />
+      {smsFilled && total !== null && hasSimilarEntry(kind, total, date) ? (
+        <Text style={styles.dupe}>An entry of {rupees(total)} on this day is already saved. If it is this one, there is no need to save it again.</Text>
+      ) : null}
+      <Button title={kind === 'income' ? 'Save income' : friendsOn ? 'Save split' : 'Save expense'} onPress={save} />
     </ScrollView>
   );
 }
@@ -198,6 +329,10 @@ const styles = StyleSheet.create({
   label: { marginTop: 10, fontSize: 13, color: colors.muted },
   input: { fontSize: 16, color: colors.text, backgroundColor: colors.card, borderRadius: radius, paddingHorizontal: 14, paddingVertical: 12 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  smsBtn: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: colors.card, borderRadius: radius, paddingHorizontal: 14, minHeight: 46, borderWidth: 1, borderColor: colors.line },
+  smsBtnText: { color: colors.accent, fontWeight: '700' },
+  smsBtnSub: { color: colors.muted, fontSize: 12, flex: 1 },
+  dupe: { color: colors.expense, fontSize: 12, fontWeight: '600', lineHeight: 18 },
   part: { backgroundColor: colors.line, borderRadius: radius, padding: 10, gap: 8 },
   partRow: { flexDirection: 'row', gap: 8, alignItems: 'center' },
   chip: { paddingHorizontal: 14, paddingVertical: 9, borderRadius: 20, backgroundColor: colors.card },

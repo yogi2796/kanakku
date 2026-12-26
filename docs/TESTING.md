@@ -106,6 +106,16 @@ Do these in order on a build you have installed. Tick each one. Write down anyth
 - [ ] Disconnect: Last backup line disappears; copies stay in Drive. Delete my cloud backups: Manage apps no longer lists data.
 - [ ] Settings → Privacy → Delete all my data: signs out of Google; reconnecting asks for the account again.
 
+### L. Split bills, year in review, bank SMS
+- [ ] Add: expense 2,000, Food, tap "Split with friends", add Priya and Ravi, Equal shares. Save split. Entries shows only your share (668); Debts → Owed to me lists Priya 666 and Ravi 666.
+- [ ] Debts → Owed to me → Split a bill opens Add with friends ready. "I paid only for them" saves no expense for you. "Type amounts" refuses to save when the shares don't add up.
+- [ ] Owed to me → a friend from a split: the detail shows "Split of ..." with your share and each friend's status. Deleting the expense keeps the friends' debts.
+- [ ] Reports → Summary cards → Year: the card shows the year, "since <month>" if you started mid-year, "so far" for this year, the 12-month bars, top categories and best month. Share as picture and as text.
+- [ ] 1 to 14 January: Home shows "Your <last year> in review is ready". Opening it once hides it.
+- [ ] Add → Paste a bank SMS: paste a real debit SMS. Amount, note (shop name), date and category fill in; the green line says what was read. Save, paste the same SMS again: a warning says an entry of that amount on that day is already saved.
+- [ ] Paste a credit (salary) SMS: the form switches to Income. Paste a balance-only or OTP message: it says it could not find an amount.
+- [ ] Choose an account after an SMS fill and save. The next SMS from the same card number picks that account by itself.
+
 ### I. If something breaks
 - The app shows **"Something went wrong"** with buttons: **Share a copy of my data** first, then try again.
 - After a crash, Home shows "The app stopped unexpectedly" with the error text. Send that text to whoever helps.

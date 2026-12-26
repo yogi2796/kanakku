@@ -91,14 +91,19 @@ export default function ReportsScreen({ onBack }: { onBack?: () => void }) {
   if (summary) {
     // Early in a month the newest full month is the last one; later on, this month so far is shown first.
     const first = Number(today.slice(8, 10)) <= 7 ? previousMonth(today.slice(0, 7)) : today.slice(0, 7);
-    return <SummaryScreen initialMonth={first} home={today.slice(0, 7)} onBack={() => setSummary(false)} />;
+    // In early January the year just finished comes first.
+    const newYear = today.slice(5, 7) === '01' && Number(today.slice(8, 10)) <= 14;
+    return (
+      <SummaryScreen initialMonth={first} home={today.slice(0, 7)} onBack={() => setSummary(false)}
+        initialMode={newYear ? 'year' : 'month'} initialYear={newYear ? String(Number(today.slice(0, 4)) - 1) : today.slice(0, 4)} />
+    );
   }
 
   const body = (
     <>
       <Pressable style={styles.summaryBtn} onPress={() => setSummary(true)} accessibilityRole="button">
         <Ionicons name="sparkles-outline" size={18} color={colors.accent} />
-        <Text style={styles.summaryBtnText}>Monthly summary card</Text>
+        <Text style={styles.summaryBtnText}>Summary cards: month and year</Text>
         <Ionicons name="chevron-forward" size={16} color={colors.muted} />
       </Pressable>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>

@@ -319,6 +319,78 @@ describe('savings goals with a month and a plan', () => {
   });
 });
 
+describe('splitting a bill with friends', () => {
+  const dinner = (db: Db, over: Partial<Parameters<Db['addFriendSplit']>[0]> = {}) =>
+    db.addFriendSplit({
+      totalPaise: rs(2000), mePaise: rs(500), categoryId: catId(db, 'expense', 'Food'), accountId: accId(db, 'Bank'), date: '2027-01-05', note: 'Dinner', tag: '',
+      friends: [{ person: 'Ravi', phone: '', amountPaise: rs(750) }, { person: 'Priya', phone: '98765 43210', amountPaise: rs(750) }],
+      ...over,
+    });
+
+  it('saves your share as spending and theirs as money owed, from the same account', async () => {
+    const db = await freshDb();
+    const id = dinner(db);
+    expect(typeof id).toBe('number');
+    expect(db.listTransactions().map((t) => [t.amountPaise, t.categoryName, t.note])).toEqual([[rs(500), 'Food', 'Dinner']]);
+    const lent = db.listLent();
+    expect(lent.map((l) => [l.person, l.amountPaise, l.note, l.splitId]).sort()).toEqual([['Priya', rs(750), 'Share of Dinner', id], ['Ravi', rs(750), 'Share of Dinner', id]]);
+    expect(db.listAccountBalances().find((a) => a.name === 'Bank')!.balancePaise).toBe(-rs(2000)); // the whole bill left the account
+    const info = db.splitInfo(id as number)!;
+    expect([info.title, info.totalPaise, info.mePaise, info.friends.map((f) => f.person)]).toEqual(['Dinner', rs(2000), rs(500), ['Ravi', 'Priya']]);
+  });
+
+  it('adds no entry when you paid only for them', async () => {
+    const db = await freshDb();
+    dinner(db, { mePaise: 0, friends: [{ person: 'Ravi', phone: '', amountPaise: rs(2000) }] });
+    expect(db.listTransactions()).toHaveLength(0);
+    expect(db.listLent()[0].amountPaise).toBe(rs(2000));
+  });
+
+  it('refuses shares that do not add up, a repeated friend, or no friends, and saves nothing', async () => {
+    const db = await freshDb();
+    expect(dinner(db, { mePaise: rs(400) })).toMatch(/add up/);
+    expect(dinner(db, { friends: [{ person: 'Ravi', phone: '', amountPaise: rs(750) }, { person: 'ravi', phone: '', amountPaise: rs(750) }] })).toMatch(/twice/);
+    expect(dinner(db, { friends: [] })).toMatch(/at least one/);
+    expect(db.listTransactions()).toHaveLength(0);
+    expect(db.listLent()).toHaveLength(0);
+  });
+
+  it('deleting your share entry keeps what the friends owe', async () => {
+    const db = await freshDb();
+    const id = dinner(db) as number;
+    db.deleteTransaction(db.listTransactions()[0].id);
+    expect(db.listLent()).toHaveLength(2);
+    expect(db.splitInfo(id)!.mePaise).toBe(0);
+  });
+
+  it('a backup keeps the split', async () => {
+    const a = await freshDb();
+    const id = dinner(a) as number;
+    const b = await emptyDb();
+    expect(b.importAll(a.exportAll())).toBeNull();
+    expect(b.splitInfo(id)!.friends).toHaveLength(2);
+  });
+});
+
+describe('quick add from a bank SMS', () => {
+  it('guesses the category used before for the same merchant, else the hint, else nothing', async () => {
+    const db = await freshDb();
+    expect(db.smsCategoryGuess('Swiggy', 'expense', 'Food')).toBe(catId(db, 'expense', 'Food'));
+    db.addTransaction({ kind: 'expense', amountPaise: rs(300), categoryId: catId(db, 'expense', 'Entertainment'), accountId: accId(db, 'Bank'), date: '2026-12-01', note: 'Swiggy' });
+    expect(db.smsCategoryGuess('swiggy', 'expense', 'Food')).toBe(catId(db, 'expense', 'Entertainment')); // what you picked last time wins
+    expect(db.smsCategoryGuess('Ravi', 'expense', null)).toBeNull();
+    expect(db.smsCategoryGuess('Acme', 'income', 'Salary')).toBe(catId(db, 'income', 'Salary'));
+  });
+
+  it('notices an entry that may already be the same one', async () => {
+    const db = await freshDb();
+    db.addTransaction({ kind: 'expense', amountPaise: rs(450), categoryId: catId(db, 'expense', 'Food'), accountId: accId(db, 'Bank'), date: '2026-12-25', note: '' });
+    expect(db.hasSimilarEntry('expense', rs(450), '2026-12-25')).toBe(true);
+    expect(db.hasSimilarEntry('expense', rs(450), '2026-12-24')).toBe(false);
+    expect(db.hasSimilarEntry('income', rs(450), '2026-12-25')).toBe(false);
+  });
+});
+
 describe('account balances and transfers', () => {
   it('balance is opening + income - expenses +/- transfers', async () => {
     const db = await freshDb();
@@ -1047,5 +1119,21 @@ describe('month facts for the summary', () => {
     expect(f.cats.map((c) => c.name)).toEqual(['Rent', 'Food']);
     expect(db.hasEntriesIn('2026-11')).toBe(true);
     expect(db.hasEntriesIn('2026-10')).toBe(false);
+  });
+  it('totals a year, month by month, with goal savings', async () => {
+    const db = await emptyDb();
+    add(db, 'income', 'Salary', 40000, '2026-02-01');
+    add(db, 'expense', 'Rent', 9000, '2026-02-05');
+    add(db, 'expense', 'Food', 500, '2026-11-02');
+    add(db, 'expense', 'Food', 700, '2025-12-31'); // last year
+    db.addGoal('Bike', 0);
+    db.moveGoalMoney(db.goalIdByName('Bike')!, rs(1000), '2026-06-01');
+    const f = db.yearFacts('2026');
+    expect([f.incomePaise, f.expensePaise, f.entryCount, f.goalSavedPaise]).toEqual([rs(40000), rs(10500), 4, rs(1000)]); // the goal money is a Savings entry
+    expect(f.months).toHaveLength(12);
+    expect(f.months[1]).toEqual({ month: '2026-02', incomePaise: rs(40000), expensePaise: rs(9000) });
+    expect(f.cats[0]).toEqual({ name: 'Rent', paise: rs(9000) });
+    expect(f.biggest?.name).toBe('Rent');
+    expect([db.hasEntriesInYear('2026'), db.hasEntriesInYear('2024')]).toEqual([true, false]);
   });
 });

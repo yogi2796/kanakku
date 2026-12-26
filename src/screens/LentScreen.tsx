@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Alert, BackHandler, Linking, Modal, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
-import { useFocusEffect } from '@react-navigation/native';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import {
   Lent,
@@ -14,6 +14,7 @@ import {
   lentPeople,
   listLent,
   listRepayments,
+  splitInfo,
   restoreSnapshot,
   takeSnapshot,
   updateLent,
@@ -40,7 +41,7 @@ const isOverdue = (l: Lent, today: string) => l.outstandingPaise > 0 && !!l.dueD
 
 function dueLine(l: Lent, today: string): string {
   if (l.outstandingPaise === 0) return `Settled${l.lastRepaid ? ` on ${dm(l.lastRepaid)}` : ''}`;
-  if (!l.dueDate) return `Lent ${dm(l.date)} · no due date`;
+  if (!l.dueDate) return l.splitId ? `${l.note} · ${dm(l.date)}` : `Lent ${dm(l.date)} · no due date`;
   const n = daysBetween(today, l.dueDate);
   if (n < 0) return `Overdue by ${-n} ${n === -1 ? 'day' : 'days'} · was due ${dm(l.dueDate)}`;
   if (n === 0) return 'Due back today';
@@ -67,6 +68,7 @@ function remind(l: Lent) {
 }
 
 export default function LentScreen({ switcher }: { switcher: React.ReactNode }) {
+  const navigation = useNavigation();
   const [items, setItems] = useState<Lent[]>(() => listLent());
   const [sub, setSub] = useState<Sub>({ t: 'list' });
   const [repaying, setRepaying] = useState<Lent | null>(null);
@@ -230,7 +232,10 @@ export default function LentScreen({ switcher }: { switcher: React.ReactNode }) 
           </Panel>
         ) : null}
 
-        <AddButton label="I lent money" onPress={() => setSub({ t: 'form', id: null })} />
+        <View style={styles.actionRow}>
+          <View style={styles.flex}><AddButton label="I lent money" onPress={() => setSub({ t: 'form', id: null })} /></View>
+          <View style={styles.flex}><AddButton label="Split a bill" onPress={() => navigation.navigate(...(['Add', { friends: true }] as never as [never]))} /></View>
+        </View>
         <Text style={styles.hint}>
           Lending is not counted as spending. If you pick an account, its balance goes down when you lend and back up as money returns.
         </Text>
@@ -246,6 +251,7 @@ function LentDetail(props: {
 }) {
   const { item: l, today } = props;
   const history = useMemo(() => listRepayments(l.id), [l]);
+  const split = useMemo(() => (l.splitId ? splitInfo(l.splitId) : null), [l]);
   const pct = Math.round((l.repaidPaise / l.amountPaise) * 100);
   const od = isOverdue(l, today);
   const done = l.outstandingPaise === 0;
@@ -279,6 +285,17 @@ function LentDetail(props: {
         <Info icon="wallet-outline" label="From account" value={l.accountName ?? 'Not linked to an account'} />
         {l.phone ? <Info icon="call-outline" label="Phone" value={l.phone} /> : null}
         {l.note ? <Info icon="document-text-outline" label="Note" value={l.note} /> : null}
+        {split ? (
+          <View style={styles.splitBox}>
+            <Text style={styles.splitTitle}>Split of {split.title} · {rupees(split.totalPaise)}</Text>
+            {split.mePaise > 0 ? <Text style={shared.rowSub}>Your share: {rupees(split.mePaise)}</Text> : null}
+            {split.friends.map((f) => (
+              <Text key={f.lentId} style={shared.rowSub}>
+                {f.person}: {rupees(f.amountPaise)} · {f.outstandingPaise === 0 ? 'paid back' : `${rupees(f.outstandingPaise)} still owed`}
+              </Text>
+            ))}
+          </View>
+        ) : null}
         <View style={styles.linkRow}>
           <Pressable style={styles.chipBtn} onPress={props.onEdit} accessibilityRole="button">
             <Ionicons name="create-outline" size={16} color={colors.accent} />
@@ -476,6 +493,8 @@ const styles = StyleSheet.create({
   chipDanger: { backgroundColor: tint(colors.expense, 0.1) },
   link: { color: colors.accent, fontWeight: '700', fontSize: 14 },
   danger: { color: colors.expense, fontWeight: '700', fontSize: 14 },
+  splitBox: { backgroundColor: tint(colors.accent, 0.08), borderRadius: radius, padding: 10, gap: 3, marginTop: 4 },
+  splitTitle: { fontWeight: '700', color: colors.text, fontSize: 14 },
   histRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 8 },
   backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.4)' },
   sheet: { backgroundColor: colors.bg, borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingHorizontal: 18, paddingBottom: 20, paddingTop: 8, maxHeight: '85%' },

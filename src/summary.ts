@@ -1,6 +1,6 @@
 // Turns a month's facts (and the month before) into what the summary card shows and the text that is shared.
 // No database or React Native here, so it is easy to test.
-import type { MonthFacts } from './db';
+import type { MonthFacts, YearFacts } from './db';
 import { monthLabel, rupees } from './format';
 
 export interface Recap {
@@ -57,7 +57,7 @@ export function buildRecap(cur: MonthFacts, prev: MonthFacts | null, today?: str
 }
 
 // The headline: "You saved ₹18,682" / "You spent ₹2,000 more than you earned" / "You spent ₹9,000".
-export function headline(r: Recap): string {
+export function headline(r: Pick<Recap, 'incomePaise' | 'expensePaise' | 'savedPaise'>): string {
   if (r.incomePaise === 0) return `You spent ${rupees(r.expensePaise)}`;
   if (r.savedPaise >= 0) return `You saved ${rupees(r.savedPaise)}`;
   return `You spent ${rupees(-r.savedPaise)} more than you earned`;
@@ -84,5 +84,106 @@ export function recapText(r: Recap): string {
   lines.push('');
   if (r.emiPaidPaise > 0) lines.push(`Paid towards debts: ${rupees(r.emiPaidPaise)}`);
   lines.push(`No-spend days: ${r.noSpendDays}`, `Average a day: ${rupees(r.avgDailyPaise)}`);
+  return lines.join('\n');
+}
+
+// ---------- Year in review ----------
+export interface YearRecap {
+  year: string;
+  title: string; // "2026"
+  partial: boolean; // the year is not over: daily numbers count the days so far
+  incomePaise: number;
+  expensePaise: number;
+  savedPaise: number;
+  ratePct: number | null;
+  vsPrevPct: number | null; // spending change against the year before
+  prevYear: string;
+  top: { name: string; paise: number; pct: number }[]; // up to 3
+  months: { month: string; label: string; incomePaise: number; expensePaise: number; savedPaise: number }[]; // the months so far
+  bestMonth: { label: string; savedPaise: number } | null; // kept the most
+  costliestMonth: { label: string; expensePaise: number } | null; // spent the most
+  biggest: YearFacts['biggest'];
+  noSpendDays: number;
+  avgMonthlyPaise: number; // spending a month, over the months counted
+  sinceMonth: string | null; // 'Jul' when the year's entries start after January
+  emiPaidPaise: number;
+  goalSavedPaise: number;
+  entryCount: number;
+  empty: boolean;
+}
+
+const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const isLeap = (y: number) => (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
+
+function dayOfYear(iso: string): number {
+  const [y, m, d] = iso.split('-').map(Number);
+  return Math.round((Date.UTC(y, m - 1, d) - Date.UTC(y, 0, 1)) / 86_400_000) + 1;
+}
+
+export function buildYearRecap(cur: YearFacts, prev: YearFacts | null, today?: string): YearRecap {
+  const partial = !!today && today.slice(0, 4) === cur.year;
+  const monthsSoFar = partial ? Number(today!.slice(5, 7)) : 12;
+  // Months before the first entry of the year are not counted: someone who started in July has a July-to-now year.
+  const firstIdx = Math.max(0, cur.months.slice(0, monthsSoFar).findIndex((m) => m.incomePaise > 0 || m.expensePaise > 0));
+  const skippedDays = firstIdx > 0 ? dayOfYear(`${cur.year}-${String(firstIdx + 1).padStart(2, '0')}-01`) - 1 : 0;
+  const days = (partial ? dayOfYear(today!) : isLeap(Number(cur.year)) ? 366 : 365) - skippedDays;
+  const countedMonths = monthsSoFar - firstIdx;
+  const savedPaise = cur.incomePaise - cur.expensePaise;
+  const total = cur.cats.reduce((t, c) => t + c.paise, 0);
+  const months = cur.months.slice(0, monthsSoFar).map((m) => ({
+    month: m.month, label: MONTH_NAMES[Number(m.month.slice(5, 7)) - 1], incomePaise: m.incomePaise, expensePaise: m.expensePaise,
+    savedPaise: m.incomePaise - m.expensePaise,
+  }));
+  const active = months.filter((m) => m.incomePaise > 0 || m.expensePaise > 0);
+  const best = active.reduce<(typeof months)[number] | null>((b, m) => (!b || m.savedPaise > b.savedPaise ? m : b), null);
+  const costly = active.reduce<(typeof months)[number] | null>((b, m) => (!b || m.expensePaise > b.expensePaise ? m : b), null);
+  return {
+    year: cur.year,
+    title: cur.year,
+    partial,
+    incomePaise: cur.incomePaise,
+    expensePaise: cur.expensePaise,
+    savedPaise,
+    ratePct: cur.incomePaise > 0 ? Math.round((savedPaise / cur.incomePaise) * 100) : null,
+    vsPrevPct: !partial && prev && prev.expensePaise > 0 && cur.expensePaise > 0 ? Math.round(((cur.expensePaise - prev.expensePaise) / prev.expensePaise) * 100) : null,
+    prevYear: String(Number(cur.year) - 1),
+    top: cur.cats.slice(0, 3).map((c) => ({ ...c, pct: total ? Math.round((c.paise / total) * 100) : 0 })),
+    months,
+    bestMonth: best && best.savedPaise > 0 ? { label: best.label, savedPaise: best.savedPaise } : null,
+    costliestMonth: costly && costly.expensePaise > 0 ? { label: costly.label, expensePaise: costly.expensePaise } : null,
+    biggest: cur.biggest,
+    noSpendDays: Math.max(0, days - cur.spendDays),
+    avgMonthlyPaise: Math.round(cur.expensePaise / Math.max(1, countedMonths) / 100) * 100,
+    sinceMonth: firstIdx > 0 ? MONTH_NAMES[firstIdx] : null,
+    emiPaidPaise: cur.emiPaidPaise,
+    goalSavedPaise: cur.goalSavedPaise,
+    entryCount: cur.entryCount,
+    empty: cur.entryCount === 0,
+  };
+}
+
+export function yearChangeText(r: YearRecap): string | null {
+  if (r.vsPrevPct === null) return null;
+  if (r.vsPrevPct === 0) return `Same spending as ${r.prevYear}`;
+  return `Spent ${Math.abs(r.vsPrevPct)}% ${r.vsPrevPct < 0 ? 'less' : 'more'} than ${r.prevYear}`;
+}
+
+export function yearText(r: YearRecap): string {
+  const lines = [
+    `My ${r.title}${r.sinceMonth ? ` (since ${r.sinceMonth})` : ''}${r.partial ? ' so far' : ''} with Kanakku`,
+    '',
+    headline(r) + (r.ratePct !== null && r.ratePct > 0 ? ` (${r.ratePct}% of income)` : ''),
+    `Income ${rupees(r.incomePaise)} · Spent ${rupees(r.expensePaise)}`,
+  ];
+  const change = yearChangeText(r);
+  if (change) lines.push(change);
+  if (r.top.length) lines.push('', 'Top spending:', ...r.top.map((c, i) => `${i + 1}. ${c.name} ${rupees(c.paise)} (${c.pct}%)`));
+  lines.push('');
+  if (r.bestMonth) lines.push(`Best month: ${r.bestMonth.label}, kept ${rupees(r.bestMonth.savedPaise)}`);
+  if (r.costliestMonth) lines.push(`Biggest spending month: ${r.costliestMonth.label}, ${rupees(r.costliestMonth.expensePaise)}`);
+  lines.push(`Average spending a month: ${rupees(r.avgMonthlyPaise)}`);
+  if (r.emiPaidPaise > 0) lines.push(`Paid towards debts: ${rupees(r.emiPaidPaise)}`);
+  if (r.goalSavedPaise > 0) lines.push(`Put into savings goals: ${rupees(r.goalSavedPaise)}`);
+  lines.push(`No-spend days: ${r.noSpendDays}`);
   return lines.join('\n');
 }

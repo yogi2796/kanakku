@@ -75,7 +75,7 @@ function addSubCategories(): void {
 }
 
 // Bump this whenever the tables change. A database with a lower number gets a safety copy, then the upgrade.
-export const SCHEMA_VERSION = 9;
+export const SCHEMA_VERSION = 10;
 
 export function schemaVersion(): number {
   return db.getFirstSync<{ user_version: number }>('PRAGMA user_version')?.user_version ?? 0;
@@ -222,6 +222,13 @@ function applySchema(): void {
       account_id INTEGER REFERENCES accounts(id),
       note TEXT NOT NULL DEFAULT ''
     );
+    CREATE TABLE IF NOT EXISTS splits (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      title TEXT NOT NULL,
+      total_paise INTEGER NOT NULL CHECK (total_paise > 0),
+      date TEXT NOT NULL,
+      txn_id INTEGER
+    );
     CREATE TABLE IF NOT EXISTS lent_repayments (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       lent_id INTEGER NOT NULL REFERENCES lent(id) ON DELETE CASCADE,
@@ -256,6 +263,8 @@ function applySchema(): void {
   addColumnIfMissing('goals', 'icon', "TEXT NOT NULL DEFAULT ''");
   addColumnIfMissing('goals', 'color', "TEXT NOT NULL DEFAULT ''");
   addColumnIfMissing('goals', 'closed_at', 'TEXT');
+  // v10: money lent as a friend's share of a bill you paid points at that split.
+  addColumnIfMissing('lent', 'split_id', 'INTEGER');
   widenRecurringDayLimit();
   addSubCategories();
   seedDefaults();
@@ -663,6 +672,7 @@ export function deleteTransaction(id: number): void {
     db.runSync('UPDATE debt_payments SET paid = 0, txn_id = NULL WHERE txn_id = ?', id);
     db.runSync('DELETE FROM goal_moves WHERE txn_id = ?', id);
     db.runSync('UPDATE bill_payments SET txn_id = NULL WHERE txn_id = ?', id); // the bill stays paid; only its entry goes
+    db.runSync('UPDATE splits SET txn_id = NULL WHERE txn_id = ?', id); // the friends still owe their shares
     db.runSync('DELETE FROM transactions WHERE id = ?', id);
   });
 }
@@ -1076,10 +1086,10 @@ export function savingsReport(from: string, to: string): SavingsReport {
 // ---------- Backup and restore ----------
 const BACKUP_TABLES = [
   'accounts', 'categories', 'transactions', 'debts', 'debt_payments',
-  'recurring', 'recurring_log', 'budgets', 'goals', 'transfers', 'goal_moves', 'bills', 'bill_payments', 'lent', 'lent_repayments',
+  'recurring', 'recurring_log', 'budgets', 'goals', 'transfers', 'goal_moves', 'bills', 'bill_payments', 'splits', 'lent', 'lent_repayments',
 ];
 // Tables added after the first release: an older backup may not have them.
-const OPTIONAL_TABLES = ['transfers', 'goal_moves', 'bills', 'bill_payments', 'lent', 'lent_repayments'];
+const OPTIONAL_TABLES = ['transfers', 'goal_moves', 'bills', 'bill_payments', 'lent', 'lent_repayments', 'splits'];
 
 export function exportAll(): string {
   const tables: Record<string, unknown[]> = {};
@@ -1722,6 +1732,7 @@ export interface Lent {
   repaidPaise: number;
   outstandingPaise: number;
   lastRepaid: string | null;
+  splitId: number | null; // set when this is a friend's share of a bill you paid
 }
 export interface LentInput { person: string; phone: string; amountPaise: number; date: string; dueDate: string | null; accountId: number | null; note: string }
 export interface Repayment { id: number; amountPaise: number; date: string; accountId: number | null; accountName: string | null; note: string }
@@ -1732,7 +1743,8 @@ export function listLent(): Lent[] {
       `SELECT l.id, l.person, l.phone, l.amount_paise AS amountPaise, l.date, l.due_date AS dueDate, l.account_id AS accountId,
               a.name AS accountName, l.note,
               COALESCE((SELECT SUM(r.amount_paise) FROM lent_repayments r WHERE r.lent_id = l.id), 0) AS repaidPaise,
-              (SELECT MAX(r.date) FROM lent_repayments r WHERE r.lent_id = l.id) AS lastRepaid
+              (SELECT MAX(r.date) FROM lent_repayments r WHERE r.lent_id = l.id) AS lastRepaid,
+              l.split_id AS splitId
          FROM lent l LEFT JOIN accounts a ON a.id = l.account_id
         ORDER BY l.date DESC, l.id DESC`,
     )
@@ -1846,4 +1858,139 @@ export function monthFacts(month: string): MonthFacts {
 
 export function hasEntriesIn(month: string): boolean {
   return !!db.getFirstSync('SELECT 1 FROM transactions WHERE date LIKE ? LIMIT 1', `${month}%`);
+}
+
+// ---------- Splitting a bill with friends ----------
+// You paid the whole bill. Your share is an expense entry; each friend's share is money lent to them, from the
+// same account, so the account goes down by the whole bill. Everything is saved together or not at all.
+export interface FriendSplitInput {
+  totalPaise: number;
+  mePaise: number;
+  categoryId: number;
+  accountId: number;
+  date: string;
+  note: string;
+  tag: string;
+  friends: { person: string; phone: string; amountPaise: number }[];
+}
+export interface SplitInfo {
+  id: number;
+  title: string;
+  totalPaise: number;
+  date: string;
+  mePaise: number; // your share, from its entry; 0 when that entry was deleted or you were not in it
+  friends: { lentId: number; person: string; amountPaise: number; outstandingPaise: number }[];
+}
+
+export function addFriendSplit(s: FriendSplitInput): number | string {
+  if (s.friends.length === 0) return 'Add at least one friend.';
+  const names = s.friends.map((f) => f.person.trim());
+  if (names.some((n) => !n)) return 'Give every friend a name.';
+  if (new Set(names.map((n) => n.toLowerCase())).size !== names.length) return 'A friend is in the list twice.';
+  if (s.friends.some((f) => f.amountPaise <= 0)) return 'Give every friend an amount.';
+  if (s.mePaise < 0 || s.mePaise + s.friends.reduce((t, f) => t + f.amountPaise, 0) !== s.totalPaise) return 'The shares do not add up to the total.';
+  const cat = db.getFirstSync<{ name: string; kind: Kind }>('SELECT name, kind FROM categories WHERE id = ?', s.categoryId);
+  if (!cat || cat.kind !== 'expense') return 'Pick a spending category.';
+  const title = s.note.trim() || cat.name;
+  let splitId = 0;
+  db.withTransactionSync(() => {
+    const txnId = s.mePaise > 0
+      ? db.runSync(
+          'INSERT INTO transactions (kind, amount_paise, category_id, account_id, date, note, tag) VALUES (?, ?, ?, ?, ?, ?, ?)',
+          'expense', s.mePaise, s.categoryId, s.accountId, s.date, s.note.trim(), s.tag,
+        ).lastInsertRowId
+      : null;
+    splitId = db.runSync('INSERT INTO splits (title, total_paise, date, txn_id) VALUES (?, ?, ?, ?)', title, s.totalPaise, s.date, txnId).lastInsertRowId;
+    for (const f of s.friends) {
+      db.runSync(
+        'INSERT INTO lent (person, phone, amount_paise, date, due_date, account_id, note, split_id) VALUES (?, ?, ?, ?, NULL, ?, ?, ?)',
+        f.person.trim(), f.phone.trim(), f.amountPaise, s.date, s.accountId, `Share of ${title}`, splitId,
+      );
+    }
+  });
+  return splitId;
+}
+
+export function splitInfo(id: number): SplitInfo | null {
+  const s = db.getFirstSync<{ id: number; title: string; total_paise: number; date: string; me: number | null }>(
+    'SELECT s.id, s.title, s.total_paise, s.date, t.amount_paise AS me FROM splits s LEFT JOIN transactions t ON t.id = s.txn_id WHERE s.id = ?',
+    id,
+  );
+  if (!s) return null;
+  const friends = listLent()
+    .filter((l) => l.splitId === id)
+    .reverse()
+    .map((l) => ({ lentId: l.id, person: l.person, amountPaise: l.amountPaise, outstandingPaise: l.outstandingPaise }));
+  return { id: s.id, title: s.title, totalPaise: s.total_paise, date: s.date, mePaise: s.me ?? 0, friends };
+}
+
+// ---------- Year in review ----------
+export interface YearFacts {
+  year: string; // YYYY
+  incomePaise: number;
+  expensePaise: number;
+  cats: NamedAmount[]; // main categories, biggest first
+  months: MonthTotals[]; // Jan..Dec, every month present
+  entryCount: number;
+  spendDays: number;
+  biggest: MonthFacts['biggest'];
+  emiPaidPaise: number;
+  goalSavedPaise: number; // net money moved into savings goals
+}
+
+export function yearFacts(year: string): YearFacts {
+  const from = `${year}-01-01`;
+  const to = `${year}-12-31`;
+  const sum = rangeSummary(from, to);
+  const n = db.getFirstSync<{ d: number }>(
+    "SELECT COUNT(DISTINCT CASE WHEN kind = 'expense' THEN date END) AS d FROM transactions WHERE date BETWEEN ? AND ?", from, to,
+  );
+  const big = db.getFirstSync<{ name: string; note: string; paise: number; date: string }>(
+    `SELECT ${FULL_NAME} AS name, t.note, t.amount_paise AS paise, t.date
+       FROM transactions t JOIN categories c ON c.id = t.category_id ${PARENT_JOIN}
+      WHERE t.kind = 'expense' AND t.date BETWEEN ? AND ? ORDER BY t.amount_paise DESC, t.id LIMIT 1`,
+    from, to,
+  );
+  const goal = db.getFirstSync<{ s: number | null }>('SELECT SUM(amount_paise) AS s FROM goal_moves WHERE date BETWEEN ? AND ?', from, to)?.s ?? 0;
+  const byMonth = new Map(monthTotalsBetween(`${year}-01`, `${year}-12`).map((m) => [m.month, m]));
+  const months = Array.from({ length: 12 }, (_, i) => {
+    const month = `${year}-${String(i + 1).padStart(2, '0')}`;
+    return byMonth.get(month) ?? { month, incomePaise: 0, expensePaise: 0 };
+  });
+  return {
+    year,
+    incomePaise: sum.incomePaise,
+    expensePaise: sum.expensePaise,
+    cats: byCategoryRange('expense', from, to).map((c) => ({ name: c.name, paise: c.paise })),
+    months,
+    entryCount: sum.count,
+    spendDays: n?.d ?? 0,
+    biggest: big ?? null,
+    emiPaidPaise: debtReport(from, to).paidPaise,
+    goalSavedPaise: goal,
+  };
+}
+
+export function hasEntriesInYear(year: string): boolean {
+  return !!db.getFirstSync('SELECT 1 FROM transactions WHERE date LIKE ? LIMIT 1', `${year}-%`);
+}
+
+// ---------- Quick add from a bank SMS ----------
+// The category used last time for this merchant or person; otherwise the main category named by the hint.
+export function smsCategoryGuess(party: string, kind: Kind, hint: string | null): number | null {
+  if (party) {
+    const past = db.getFirstSync<{ category_id: number }>(
+      `SELECT t.category_id FROM transactions t JOIN categories c ON c.id = t.category_id
+        WHERE t.kind = ? AND c.kind = ? AND lower(t.note) = lower(?) ORDER BY t.date DESC, t.id DESC LIMIT 1`,
+      kind, kind, party,
+    );
+    if (past) return past.category_id;
+  }
+  if (!hint) return null;
+  return db.getFirstSync<{ id: number }>('SELECT id FROM categories WHERE kind = ? AND parent_id IS NULL AND lower(name) = lower(?)', kind, hint)?.id ?? null;
+}
+
+// An entry of the same kind and amount on the same day: the SMS may already have been added.
+export function hasSimilarEntry(kind: Kind, amountPaise: number, date: string): boolean {
+  return !!db.getFirstSync('SELECT 1 FROM transactions WHERE kind = ? AND amount_paise = ? AND date = ? LIMIT 1', kind, amountPaise, date);
 }

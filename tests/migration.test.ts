@@ -142,6 +142,15 @@ describe('upgrading the database that is already on the phone', () => {
     expect(db.listGoals().find((x) => x.id === g.id)!.targetMonth).toBe('2027-12');
   });
 
+  it('adds the splits table and a split link on lent money (v10)', async () => {
+    const db = await upgradedDb(OLD_SCHEMA_SQL);
+    const cat = db.getCategories('expense')[0].id;
+    const acc = db.getAccounts()[0].id;
+    const id = db.addFriendSplit({ totalPaise: 100000, mePaise: 50000, categoryId: cat, accountId: acc, date: '2027-01-05', note: '', tag: '', friends: [{ person: 'Ravi', phone: '', amountPaise: 50000 }] });
+    expect(typeof id).toBe('number');
+    expect(db.listLent()[0].splitId).toBe(id);
+  });
+
   it('leaves the data completely unchanged when the upgrade fails part-way', async () => {
     // A damaged recurring table (no note column) makes one upgrade step fail after earlier steps succeeded.
     const damaged = OLD_SCHEMA_SQL.replace("note TEXT NOT NULL DEFAULT '', start_month", 'start_month').replace(

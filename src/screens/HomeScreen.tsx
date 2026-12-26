@@ -22,6 +22,7 @@ import {
   listGoals,
   getSetting,
   hasEntriesIn,
+  hasEntriesInYear,
   setSetting,
   hasAnyTransaction,
   monthSummary,
@@ -53,6 +54,8 @@ export default function HomeScreen() {
   const [showForecast, setShowForecast] = useState(false);
   const [summaryMonth, setSummaryMonth] = useState<string | null>(null);
   const [recapNudge, setRecapNudge] = useState(false);
+  const [summaryYear, setSummaryYear] = useState<string | null>(null);
+  const [yearNudge, setYearNudge] = useState(false);
   const [backupDue, setBackupDue] = useState(false);
   const [crash, setCrash] = useState<LastCrash | null>(() => getLastCrash());
 
@@ -70,6 +73,9 @@ export default function HomeScreen() {
       // In the first week of a month, offer last month's summary once (until opened or dismissed).
       const lastMonth = previousMonth(currentMonth());
       setRecapNudge(Number(todayIso().slice(8, 10)) <= 7 && getSetting('summary_seen') !== lastMonth && hasEntriesIn(lastMonth));
+      // In the first two weeks of January, offer the year in review for last year instead.
+      const lastYear = String(Number(todayIso().slice(0, 4)) - 1);
+      setYearNudge(todayIso().slice(5, 7) === '01' && Number(todayIso().slice(8, 10)) <= 14 && getSetting('year_seen') !== lastYear && hasEntriesInYear(lastYear));
       const last = getSetting('last_backup');
       const ageDays = last ? (Date.now() - Date.parse(last)) / 86_400_000 : Infinity;
       // Without an automatic backup folder the data has no copy at all, so remind after a week instead of a month.
@@ -79,10 +85,10 @@ export default function HomeScreen() {
 
   // The Android back button closes the forecast first.
   useEffect(() => {
-    if (!showForecast && summaryMonth === null) return;
-    const h = BackHandler.addEventListener('hardwareBackPress', () => { setShowForecast(false); setSummaryMonth(null); return true; });
+    if (!showForecast && summaryMonth === null && summaryYear === null) return;
+    const h = BackHandler.addEventListener('hardwareBackPress', () => { setShowForecast(false); setSummaryMonth(null); setSummaryYear(null); return true; });
     return () => h.remove();
-  }, [showForecast, summaryMonth]);
+  }, [showForecast, summaryMonth, summaryYear]);
 
   const openSummary = (m: string) => {
     setSetting('summary_seen', previousMonth(currentMonth()));
@@ -102,6 +108,9 @@ export default function HomeScreen() {
   const overspent = left < 0;
 
 
+  if (summaryYear !== null) {
+    return <SummaryScreen initialMode="year" initialYear={summaryYear} initialMonth={`${summaryYear}-12`} home={nowMonth} onBack={() => setSummaryYear(null)} />;
+  }
   if (summaryMonth !== null) {
     return <SummaryScreen initialMonth={summaryMonth} home={nowMonth} onBack={() => setSummaryMonth(null)} />;
   }
@@ -158,7 +167,24 @@ export default function HomeScreen() {
           </View>
         </View>
 
-        {isNow && recapNudge ? (
+        {isNow && yearNudge ? (
+          <Pressable onPress={() => { const y = String(Number(nowMonth.slice(0, 4)) - 1); setSetting('year_seen', y); setYearNudge(false); setSummaryYear(y); }} accessibilityRole="button">
+            <Panel accent="#4a2a9c">
+              <View style={shared.listRow}>
+                <IconBubble name="trophy-outline" color="#4a2a9c" />
+                <View style={styles.flex}>
+                  <Text style={shared.rowName}>Your {Number(nowMonth.slice(0, 4)) - 1} in review is ready</Text>
+                  <Text style={shared.rowSub}>The whole year on one card: what you kept, your best month, where it went.</Text>
+                </View>
+                <Pressable hitSlop={10} onPress={() => { setSetting('year_seen', String(Number(nowMonth.slice(0, 4)) - 1)); setYearNudge(false); }} accessibilityLabel="Dismiss">
+                  <Ionicons name="close" size={18} color={colors.muted} />
+                </Pressable>
+              </View>
+            </Panel>
+          </Pressable>
+        ) : null}
+
+        {isNow && recapNudge && !yearNudge ? (
           <Pressable onPress={() => openSummary(previousMonth(nowMonth))} accessibilityRole="button">
             <Panel accent={colors.accent}>
               <View style={shared.listRow}>
@@ -353,7 +379,7 @@ function GoalsCard({ goals, onPress }: { goals: Goal[]; onPress: () => void }) {
         })}
         {rows.length > 3 || reached > 0 ? (
           <Text style={shared.rowSub}>
-            {[rows.length > 3 ? `${rows.length - 3} more` : '', reached > 0 ? `${reached} reached` : ''].filter(Boolean).join(' · ')}
+            {[rows.length > 3 ? `${rows.length - 3} more` : '', reached > 0 ? `${reached} reached` : ''].filter(Boolean).join(' Â· ')}
           </Text>
         ) : null}
         {rows.length === 0 ? <Text style={shared.rowSub}>Every goal has reached its target.</Text> : null}
