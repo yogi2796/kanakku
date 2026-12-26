@@ -54,6 +54,11 @@ Do these in order on a build you have installed. Tick each one. Write down anyth
 - [ ] Recurring: add an item on day 31. It is accepted.
 - [ ] Budgets: set a limit below this month's spending. Home shows a Budget alert.
 - [ ] Goals: Add 1000 to a goal. Entries shows a Savings expense. Delete that entry: the goal balance drops back.
+- [ ] Goals: new goal "New bike", ₹60,000, "6 months". The bike icon is picked from the name, and it says about ₹10,000 a month.
+- [ ] Goals: Add money shows this month's amount ready to save; pick Cash. History shows it "From Cash". Delete it there: the entry goes too, and Undo brings both back.
+- [ ] Goals: Home shows a Savings goals card. The forecast lists "Savings goals" with what is still to save this month, and Free to spend is lower by that much.
+- [ ] Goals: reach a target: the toast says so and the goal moves to Reached. Close a goal: it moves to Closed and leaves the forecast; Open again brings it back.
+- [ ] Goals made before this version keep their saved amount, get an icon from their name, and have no month until you set one in Edit.
 - [ ] Account balances: set an opening balance, record a transfer. Balances change, Home's totals do not.
 
 ### E. Reports and Home

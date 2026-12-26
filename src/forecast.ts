@@ -1,7 +1,7 @@
 // The cash-flow forecast for the rest of the month: money now, plus income still coming, minus what is already
 // scheduled to go out (bills, EMIs, recurring payments) and what the budgets still allow. No database here.
 
-export type FlowSource = 'recurring' | 'bill' | 'debt' | 'lent';
+export type FlowSource = 'recurring' | 'bill' | 'debt' | 'lent' | 'goal';
 
 export interface FlowItem {
   date: string; // YYYY-MM-DD, today or later (overdue items are moved to today)
@@ -33,6 +33,7 @@ export interface Forecast {
   billsPaise: number;
   debtsPaise: number;
   recurringOutPaise: number;
+  goalsPaise: number; // still to put into savings goals this month to stay on plan
   budgetLeftPaise: number;
   budgetRows: { name: string; leftPaise: number }[];
   freePaise: number; // what is left to spend freely by the month end
@@ -69,6 +70,7 @@ export function computeForecast(input: ForecastInput): Forecast {
   const billsPaise = sum((i) => i.dir === 'out' && i.source === 'bill');
   const debtsPaise = sum((i) => i.dir === 'out' && i.source === 'debt');
   const recurringOutPaise = sum((i) => i.dir === 'out' && i.source === 'recurring');
+  const goalsPaise = sum((i) => i.dir === 'out' && i.source === 'goal');
 
   // What each budget still allows, less what is already scheduled in that category (so rent in a budget and as
   // a recurring item is counted once).
@@ -82,7 +84,7 @@ export function computeForecast(input: ForecastInput): Forecast {
     .sort((a, b) => b.leftPaise - a.leftPaise);
   const budgetLeftPaise = budgetRows.reduce((s, b) => s + b.leftPaise, 0);
 
-  const freePaise = input.startPaise + incomeLeftPaise - billsPaise - debtsPaise - recurringOutPaise - budgetLeftPaise;
+  const freePaise = input.startPaise + incomeLeftPaise - billsPaise - debtsPaise - recurringOutPaise - goalsPaise - budgetLeftPaise;
 
   // Day by day: scheduled items on their dates, budget spending spread evenly over the days left.
   const dates: string[] = [];
@@ -111,6 +113,7 @@ export function computeForecast(input: ForecastInput): Forecast {
     billsPaise,
     debtsPaise,
     recurringOutPaise,
+    goalsPaise,
     budgetLeftPaise,
     budgetRows,
     freePaise,

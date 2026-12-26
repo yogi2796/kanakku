@@ -264,6 +264,61 @@ describe('savings goals', () => {
   });
 });
 
+describe('savings goals with a month and a plan', () => {
+  it('saves the month, icon and colour, and needs a target to have a month', async () => {
+    const db = await freshDb();
+    expect(db.addGoal('Bike', 0, { targetMonth: '2027-06' })).toMatch(/target/);
+    expect(db.addGoal('Bike', rs(60000), { targetMonth: '2027-06', icon: 'bicycle', color: '#f97316' })).toBeNull();
+    const id = db.goalIdByName('Bike')!;
+    expect(db.listGoals().find((g) => g.id === id)).toMatchObject({ targetMonth: '2027-06', icon: 'bicycle', color: '#f97316', closedAt: null });
+    expect(db.updateGoal(id, 'Bike', rs(70000))).toBeNull(); // options left out are kept
+    expect(db.listGoals().find((g) => g.id === id)).toMatchObject({ targetPaise: rs(70000), targetMonth: '2027-06', icon: 'bicycle' });
+    expect(db.updateGoal(id, 'Bike', rs(70000), { targetMonth: null })).toBeNull();
+    expect(db.listGoals().find((g) => g.id === id)!.targetMonth).toBeNull();
+  });
+
+  it('records the date and account, and counts this month and the last three', async () => {
+    const db = await freshDb();
+    db.addGoal('Bike', rs(60000));
+    const id = db.goalIdByName('Bike')!;
+    db.moveGoalMoney(id, rs(1000), '2026-10-31', accId(db, 'Cash')); // before the three months
+    db.moveGoalMoney(id, rs(2000), '2026-11-05', accId(db, 'Cash'));
+    db.moveGoalMoney(id, rs(3000), '2027-01-02');
+    const g = db.listGoals('2027-01-15').find((x) => x.id === id)!;
+    expect([g.savedPaise, g.monthPaise, g.recentPaise]).toEqual([rs(6000), rs(3000), rs(5000)]);
+    const moves = db.listGoalMoves(id);
+    expect(moves.map((m) => [m.date, m.accountName])).toEqual([['2027-01-02', 'Bank'], ['2026-11-05', 'Cash'], ['2026-10-31', 'Cash']]);
+    expect(db.listTransactions().find((t) => t.date === '2026-11-05')!.accountName).toBe('Cash');
+  });
+
+  it('deleting a move removes its entry, and undo brings both back', async () => {
+    const db = await freshDb();
+    db.addGoal('Bike', rs(60000));
+    const id = db.goalIdByName('Bike')!;
+    db.moveGoalMoney(id, rs(3000), '2027-01-02');
+    const move = db.listGoalMoves(id)[0];
+    const snap = db.takeSnapshot('goalmove', move.id);
+    db.deleteGoalMove(move.id);
+    expect(db.listGoals().find((g) => g.id === id)!.savedPaise).toBe(0);
+    expect(db.listTransactions()).toHaveLength(0);
+    db.restoreSnapshot(snap);
+    expect(db.listGoals().find((g) => g.id === id)!.savedPaise).toBe(rs(3000));
+    expect(db.listTransactions()).toHaveLength(1);
+  });
+
+  it('keeps what is still to save this month out of the forecast, until the goal is closed', async () => {
+    const db = await freshDb();
+    db.addGoal('Bike', rs(60000), { targetMonth: '2027-06' });
+    const id = db.goalIdByName('Bike')!;
+    db.moveGoalMoney(id, rs(4000), '2027-01-03');
+    const goalItems = () => db.forecastInput('2027-01-10').items.filter((i) => i.source === 'goal');
+    expect(goalItems()).toEqual([expect.objectContaining({ label: 'Bike', amountPaise: rs(6000), dir: 'out', date: '2027-01-31' })]);
+    db.setGoalClosed(id, '2027-01-10');
+    expect(goalItems()).toEqual([]);
+    expect(db.listGoals().find((g) => g.id === id)!.closedAt).toBe('2027-01-10');
+  });
+});
+
 describe('account balances and transfers', () => {
   it('balance is opening + income - expenses +/- transfers', async () => {
     const db = await freshDb();

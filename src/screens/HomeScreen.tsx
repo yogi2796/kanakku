@@ -18,6 +18,8 @@ import {
   budgetRows,
   expenseByCategory,
   forecastInput,
+  Goal,
+  listGoals,
   getSetting,
   hasEntriesIn,
   setSetting,
@@ -32,6 +34,8 @@ import { Forecast, computeForecast } from '../forecast';
 import ForecastScreen, { ForecastCard } from './ForecastScreen';
 import SummaryScreen from './SummaryScreen';
 import { previousMonth } from '../summary';
+import { goalLook, goalPlan } from '../goals';
+import { planLine } from './GoalsScreen';
 import { colors } from '../theme';
 
 export default function HomeScreen() {
@@ -45,6 +49,7 @@ export default function HomeScreen() {
   const [debtMonths, setDebtMonths] = useState<DueDebtMonth[]>([]);
   const [bills, setBills] = useState<Bill[]>([]);
   const [forecast, setForecast] = useState<Forecast | null>(null);
+  const [goals, setGoals] = useState<Goal[]>([]);
   const [showForecast, setShowForecast] = useState(false);
   const [summaryMonth, setSummaryMonth] = useState<string | null>(null);
   const [recapNudge, setRecapNudge] = useState(false);
@@ -61,6 +66,7 @@ export default function HomeScreen() {
       setDebtMonths(unpaidDebtMonths(currentMonth()));
       setBills(billsDueBy(addDays(todayIso(), 7)));
       setForecast(computeForecast(forecastInput(todayIso())));
+      setGoals(listGoals(todayIso()).filter((g) => !g.closedAt));
       // In the first week of a month, offer last month's summary once (until opened or dismissed).
       const lastMonth = previousMonth(currentMonth());
       setRecapNudge(Number(todayIso().slice(8, 10)) <= 7 && getSetting('summary_seen') !== lastMonth && hasEntriesIn(lastMonth));
@@ -174,6 +180,8 @@ export default function HomeScreen() {
         ) : null}
 
         {isNow && forecast ? <ForecastCard f={forecast} today={todayIso()} onPress={() => setShowForecast(true)} /> : null}
+
+        {isNow && goals.length > 0 ? <GoalsCard goals={goals} onPress={() => navigation.navigate(...(['Settings', { open: 'goals' }] as never as [never]))} /> : null}
 
         {alerts.length > 0 ? (
           <Panel accent={colors.expense}>
@@ -312,8 +320,51 @@ export default function HomeScreen() {
   );
 }
 
+// Up to three goals still being saved for, the most urgent first.
+function GoalsCard({ goals, onPress }: { goals: Goal[]; onPress: () => void }) {
+  const today = todayIso();
+  const rows = goals
+    .map((g) => ({ g, p: goalPlan(g, today) }))
+    .filter((r) => r.p.status !== 'reached')
+    .sort((a, b) => b.p.thisMonthLeftPaise - a.p.thisMonthLeftPaise || b.p.pct - a.p.pct);
+  const toSave = rows.reduce((s, r) => s + r.p.thisMonthLeftPaise, 0);
+  const reached = goals.length - rows.length;
+  return (
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel="Savings goals. Opens your goals.">
+      <Panel>
+        <SectionHeader icon="flag-outline" color="#d97706" title="Savings goals" right={toSave > 0 ? `${rupees(toSave)} this month` : undefined} />
+        {rows.slice(0, 3).map(({ g, p }) => {
+          const look = goalLook(g);
+          return (
+            <View key={g.id} style={styles.goalRow}>
+              <View style={shared.listRow}>
+                <IconBubble name={look.icon as React.ComponentProps<typeof Ionicons>['name']} color={look.color} size={32} />
+                <View style={styles.flex}>
+                  <View style={shared.spread}>
+                    <Text style={[shared.rowName, styles.flex]} numberOfLines={1}>{g.name}</Text>
+                    <Text style={shared.rowAmt}>{rupees(g.savedPaise)}{g.targetPaise ? <Text style={shared.rowSub}> / {rupees(g.targetPaise)}</Text> : null}</Text>
+                  </View>
+                  <Text style={[shared.rowSub, p.status === 'overdue' && { color: colors.expense }]} numberOfLines={1}>{planLine(g, p)}</Text>
+                </View>
+              </View>
+              {g.targetPaise ? <ProgressBar pct={p.pct} height={6} color={look.color} /> : null}
+            </View>
+          );
+        })}
+        {rows.length > 3 || reached > 0 ? (
+          <Text style={shared.rowSub}>
+            {[rows.length > 3 ? `${rows.length - 3} more` : '', reached > 0 ? `${reached} reached` : ''].filter(Boolean).join(' · ')}
+          </Text>
+        ) : null}
+        {rows.length === 0 ? <Text style={shared.rowSub}>Every goal has reached its target.</Text> : null}
+      </Panel>
+    </Pressable>
+  );
+}
+
 const styles = StyleSheet.create({
   flex: { flex: 1 },
+  goalRow: { gap: 6, paddingVertical: 4 },
   screen: { flex: 1, backgroundColor: colors.bg },
   content: { padding: 16, gap: 14, paddingBottom: 100 },
   heroChip: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: 'rgba(239,68,68,0.9)', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 10 },

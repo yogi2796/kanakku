@@ -11,6 +11,17 @@ describe('cash-flow forecast', () => {
     expect(monthEndOf('2028-02-03')).toBe('2028-02-29');
   });
 
+  it('keeps what savings goals still need this month out of free money, and a Savings budget counts it once', () => {
+    const f = computeForecast({
+      today: '2027-01-10', monthEnd: '2027-01-31', startPaise: rs(20000), basis: 'month',
+      items: [out('2027-01-31', 'Bike', 6000, 'goal', 11)],
+      budgets: [{ mainCategoryId: 11, name: 'Savings', limitPaise: rs(8000), spentPaise: rs(1000) }], // 7,000 left, 6,000 of it is the goal
+    });
+    expect(f.goalsPaise).toBe(rs(6000));
+    expect(f.budgetLeftPaise).toBe(rs(1000));
+    expect(f.freePaise).toBe(rs(13000));
+  });
+
   it('adds money now and income still coming, and takes away bills, EMIs, recurring payments and budgets', () => {
     const f = computeForecast({
       today: '2026-12-26', monthEnd: '2026-12-31', startPaise: rs(20000), basis: 'accounts',

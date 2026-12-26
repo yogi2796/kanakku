@@ -134,6 +134,14 @@ describe('upgrading the database that is already on the phone', () => {
     expect(typeof id).toBe('number');
   });
 
+  it('gives old goals no month, no icon and keeps them open (v9)', async () => {
+    const db = await upgradedDb(OLD_SCHEMA_SQL);
+    const g = db.listGoals('2027-01-10').find((x) => x.name === 'Emergency fund')!;
+    expect(g).toMatchObject({ targetMonth: null, icon: '', color: '', closedAt: null, savedPaise: 500000, startPaise: 500000, monthPaise: 0 });
+    expect(db.updateGoal(g.id, g.name, rs(100000), { targetMonth: '2027-12', icon: 'medkit' })).toBeNull();
+    expect(db.listGoals().find((x) => x.id === g.id)!.targetMonth).toBe('2027-12');
+  });
+
   it('leaves the data completely unchanged when the upgrade fails part-way', async () => {
     // A damaged recurring table (no note column) makes one upgrade step fail after earlier steps succeeded.
     const damaged = OLD_SCHEMA_SQL.replace("note TEXT NOT NULL DEFAULT '', start_month", 'start_month').replace(

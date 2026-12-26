@@ -26,7 +26,7 @@ const GROUPS: { title: string; items: { view: View_; title: string; detail: stri
     items: [
       { view: 'bills', title: 'Bills and subscriptions', detail: 'Due dates, reminders and what they cost a year', icon: 'receipt', color: '#ef4444' },
       { view: 'budgets', title: 'Budgets', detail: 'Monthly limit for each category', icon: 'speedometer', color: '#14b8a6' },
-      { view: 'goals', title: 'Savings goals', detail: 'Emergency, school, index and yearly funds', icon: 'flag', color: '#f59e0b' },
+      { view: 'goals', title: 'Savings goals', detail: 'Save by a month, with a monthly plan', icon: 'flag', color: '#f59e0b' },
       { view: 'recurring', title: 'Recurring items', detail: 'Rent, salary and EMIs added automatically', icon: 'repeat', color: '#8b5cf6' },
       { view: 'accounts', title: 'Account balances', detail: 'Balance per account and transfers between them', icon: 'wallet', color: '#3b6cf6' },
     ],

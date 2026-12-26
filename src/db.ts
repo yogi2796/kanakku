@@ -1,6 +1,8 @@
 import * as SQLite from 'expo-sqlite';
 import { nextDueDate } from './bills';
 import { FlowItem, ForecastInput, monthEndOf } from './forecast';
+import { addMonths, goalPlan } from './goals';
+import { rupees } from './format';
 
 // Money is stored as whole paise (integer) so totals never drift.
 export type Kind = 'income' | 'expense';
@@ -73,7 +75,7 @@ function addSubCategories(): void {
 }
 
 // Bump this whenever the tables change. A database with a lower number gets a safety copy, then the upgrade.
-export const SCHEMA_VERSION = 8;
+export const SCHEMA_VERSION = 9;
 
 export function schemaVersion(): number {
   return db.getFirstSync<{ user_version: number }>('PRAGMA user_version')?.user_version ?? 0;
@@ -249,6 +251,11 @@ function applySchema(): void {
   addColumnIfMissing('debts', 'type', "TEXT NOT NULL DEFAULT 'other'");
   addColumnIfMissing('debts', 'due_day', 'INTEGER');
   addColumnIfMissing('debts', 'log_expense', 'INTEGER NOT NULL DEFAULT 1');
+  // v9: a savings goal can have a month to reach it by, its own icon and colour, and can be closed.
+  addColumnIfMissing('goals', 'target_month', 'TEXT');
+  addColumnIfMissing('goals', 'icon', "TEXT NOT NULL DEFAULT ''");
+  addColumnIfMissing('goals', 'color', "TEXT NOT NULL DEFAULT ''");
+  addColumnIfMissing('goals', 'closed_at', 'TEXT');
   widenRecurringDayLimit();
   addSubCategories();
   seedDefaults();
@@ -739,47 +746,113 @@ export function setBudget(categoryId: number, limitPaise: number | null): void {
 }
 
 // ---------- Savings goals ----------
-export interface Goal { id: number; name: string; targetPaise: number; savedPaise: number }
+export interface Goal {
+  id: number;
+  name: string;
+  targetPaise: number;
+  savedPaise: number;
+  startPaise: number; // an amount typed in before money moves were recorded
+  targetMonth: string | null; // YYYY-MM
+  icon: string; // Ionicons name; '' = pick one from the name
+  color: string; // '' = pick one from the name
+  closedAt: string | null;
+  monthPaise: number; // net saved this month (only when listGoals is given today)
+  recentPaise: number; // net saved over the last three months (only when listGoals is given today)
+  firstMonth: string | null; // month of the first money moved in
+}
+export interface GoalOpts { targetMonth?: string | null; icon?: string; color?: string }
+export interface GoalMove { id: number; amountPaise: number; date: string; txnId: number | null; accountName: string | null }
 
-export function listGoals(): Goal[] {
+export function listGoals(today?: string): Goal[] {
+  const month = today ? today.slice(0, 7) : '0000-00';
+  const from = today ? `${addMonths(month, -2)}-01` : '9999-99-99';
   return db.getAllSync<Goal>(
-    `SELECT g.id, g.name, g.target_paise AS targetPaise,
-            g.saved_paise + COALESCE((SELECT SUM(m.amount_paise) FROM goal_moves m WHERE m.goal_id = g.id), 0) AS savedPaise
+    `SELECT g.id, g.name, g.target_paise AS targetPaise, g.saved_paise AS startPaise,
+            g.saved_paise + COALESCE((SELECT SUM(m.amount_paise) FROM goal_moves m WHERE m.goal_id = g.id), 0) AS savedPaise,
+            g.target_month AS targetMonth, g.icon, g.color, g.closed_at AS closedAt,
+            COALESCE((SELECT SUM(m.amount_paise) FROM goal_moves m WHERE m.goal_id = g.id AND m.date LIKE ?), 0) AS monthPaise,
+            COALESCE((SELECT SUM(m.amount_paise) FROM goal_moves m WHERE m.goal_id = g.id AND m.date >= ?), 0) AS recentPaise,
+            (SELECT substr(MIN(m.date), 1, 7) FROM goal_moves m WHERE m.goal_id = g.id) AS firstMonth
        FROM goals g ORDER BY g.id`,
+    `${month}%`, from,
   );
 }
 
-export function addGoal(name: string, targetPaise: number): string | null {
+export function addGoal(name: string, targetPaise: number, opts: GoalOpts = {}): string | null {
   const n = name.trim();
   if (!n) return 'Enter a name.';
-  return guard(() => db.runSync('INSERT INTO goals (name, target_paise) VALUES (?, ?)', n, targetPaise));
+  if (opts.targetMonth && targetPaise <= 0) return 'Enter a target amount to save by a month.';
+  return guard(() =>
+    db.runSync(
+      'INSERT INTO goals (name, target_paise, target_month, icon, color) VALUES (?, ?, ?, ?, ?)',
+      n, targetPaise, opts.targetMonth ?? null, opts.icon ?? '', opts.color ?? '',
+    ),
+  );
 }
 
-export function updateGoal(id: number, name: string, targetPaise: number): string | null {
+export function goalIdByName(name: string): number | null {
+  return db.getFirstSync<{ id: number }>('SELECT id FROM goals WHERE name = ?', name.trim())?.id ?? null;
+}
+
+// Options left out keep their current value.
+export function updateGoal(id: number, name: string, targetPaise: number, opts: GoalOpts = {}): string | null {
   const n = name.trim();
   if (!n) return 'Enter a name.';
-  return guard(() => db.runSync('UPDATE goals SET name = ?, target_paise = ? WHERE id = ?', n, targetPaise, id));
+  const cur = db.getFirstSync<{ target_month: string | null; icon: string; color: string }>('SELECT target_month, icon, color FROM goals WHERE id = ?', id);
+  if (!cur) return 'That goal no longer exists.';
+  const month = opts.targetMonth === undefined ? cur.target_month : opts.targetMonth;
+  if (month && targetPaise <= 0) return 'Enter a target amount to save by a month.';
+  return guard(() =>
+    db.runSync(
+      'UPDATE goals SET name = ?, target_paise = ?, target_month = ?, icon = ?, color = ? WHERE id = ?',
+      n, targetPaise, month, opts.icon ?? cur.icon, opts.color ?? cur.color, id,
+    ),
+  );
+}
+
+// A closed goal is kept with its history but leaves the active list and the forecast. null opens it again.
+export function setGoalClosed(id: number, closedAt: string | null): void {
+  db.runSync('UPDATE goals SET closed_at = ? WHERE id = ?', closedAt, id);
 }
 
 // Putting money into a goal records a "Savings" expense; taking it out records "Other income".
 // Both entries are linked, so deleting or editing them in Entries keeps the goal balance right.
 // Returns an error message, or null on success.
-export function moveGoalMoney(goalId: number, deltaPaise: number, todayIso: string): string | null {
+export function moveGoalMoney(goalId: number, deltaPaise: number, date: string, accountId: number | null = null): string | null {
   const goal = listGoals().find((g) => g.id === goalId);
   if (!goal) return 'That goal no longer exists.';
-  if (deltaPaise < 0 && -deltaPaise > goal.savedPaise) return `Only ${goal.savedPaise / 100} is saved in this goal.`;
+  if (deltaPaise === 0) return 'Enter an amount.';
+  if (deltaPaise < 0 && -deltaPaise > goal.savedPaise) return `Only ${rupees(goal.savedPaise)} is saved in this goal.`;
   const kind: Kind = deltaPaise > 0 ? 'expense' : 'income';
   const catId = categoryIdByName(kind, deltaPaise > 0 ? 'Savings' : 'Other income');
-  const accId = firstAccountId();
+  const accId = accountId ?? firstAccountId();
   if (catId === null || accId === null) return 'Add a category and an account first.';
   db.withTransactionSync(() => {
     const t = db.runSync(
       'INSERT INTO transactions (kind, amount_paise, category_id, account_id, date, note) VALUES (?, ?, ?, ?, ?, ?)',
-      kind, Math.abs(deltaPaise), catId, accId, todayIso, `${deltaPaise > 0 ? 'Saved to' : 'Taken from'} ${goal.name}`,
+      kind, Math.abs(deltaPaise), catId, accId, date, `${deltaPaise > 0 ? 'Saved to' : 'Taken from'} ${goal.name}`,
     );
-    db.runSync('INSERT INTO goal_moves (goal_id, amount_paise, txn_id, date) VALUES (?, ?, ?, ?)', goalId, deltaPaise, t.lastInsertRowId, todayIso);
+    db.runSync('INSERT INTO goal_moves (goal_id, amount_paise, txn_id, date) VALUES (?, ?, ?, ?)', goalId, deltaPaise, t.lastInsertRowId, date);
   });
   return null;
+}
+
+// Newest first.
+export function listGoalMoves(goalId: number): GoalMove[] {
+  return db.getAllSync<GoalMove>(
+    `SELECT m.id, m.amount_paise AS amountPaise, m.date, m.txn_id AS txnId, a.name AS accountName
+       FROM goal_moves m LEFT JOIN transactions t ON t.id = m.txn_id LEFT JOIN accounts a ON a.id = t.account_id
+      WHERE m.goal_id = ? ORDER BY m.date DESC, m.id DESC`,
+    goalId,
+  );
+}
+
+// Removes a move and the entry it made.
+export function deleteGoalMove(id: number): void {
+  const m = db.getFirstSync<{ txn_id: number | null }>('SELECT txn_id FROM goal_moves WHERE id = ?', id);
+  if (!m) return;
+  if (m.txn_id !== null) deleteTransaction(m.txn_id);
+  db.runSync('DELETE FROM goal_moves WHERE id = ?', id);
 }
 
 function categoryIdByName(kind: Kind, name: string): number | null {
@@ -1278,7 +1351,7 @@ export function pendingRecurring(month: string): PendingRecurring[] {
 
 // ---------- Undo: take a copy of what a delete removes, put it back with the same ids ----------
 export type Snapshot = { table: string; rows: Record<string, unknown>[] }[];
-export type SnapshotKind = 'lent' | 'repayment' | 'bill' | 'debt' | 'payment' | 'recurring' | 'goal' | 'category' | 'account' | 'transfer' | 'transaction';
+export type SnapshotKind = 'goalmove' | 'lent' | 'repayment' | 'bill' | 'debt' | 'payment' | 'recurring' | 'goal' | 'category' | 'account' | 'transfer' | 'transaction';
 
 function rowsOf(table: string, where: string, ...args: (string | number)[]): Record<string, unknown>[] {
   return db.getAllSync<Record<string, unknown>>(`SELECT * FROM ${table} WHERE ${where}`, ...args);
@@ -1287,6 +1360,11 @@ function rowsOf(table: string, where: string, ...args: (string | number)[]): Rec
 // Call this BEFORE deleting. Parent rows come first so they are restored first.
 export function takeSnapshot(kind: SnapshotKind, id: number): Snapshot {
   switch (kind) {
+    case 'goalmove': {
+      const moves = rowsOf('goal_moves', 'id = ?', id);
+      const tid = moves[0]?.txn_id;
+      return [{ table: 'transactions', rows: typeof tid === 'number' ? rowsOf('transactions', 'id = ?', tid) : [] }, { table: 'goal_moves', rows: moves }];
+    }
     case 'lent':
       return [{ table: 'lent', rows: rowsOf('lent', 'id = ?', id) }, { table: 'lent_repayments', rows: rowsOf('lent_repayments', 'lent_id = ?', id) }];
     case 'repayment':
@@ -1608,6 +1686,16 @@ export function forecastInput(today: string): ForecastInput {
   for (const l of listLent()) {
     if (l.outstandingPaise > 0 && l.dueDate && l.dueDate >= today && l.dueDate <= monthEnd) {
       items.push({ date: l.dueDate, label: `${l.person} (lent)`, amountPaise: l.outstandingPaise, dir: 'in', source: 'lent', mainCategoryId: null });
+    }
+  }
+
+  // savings goals with a month to reach them by: what is still to be put in this month
+  const savingsCat = mainNamed('Savings');
+  for (const g of listGoals(today)) {
+    if (g.closedAt) continue;
+    const plan = goalPlan(g, today);
+    if (plan.thisMonthLeftPaise > 0) {
+      items.push({ date: monthEnd, label: g.name, amountPaise: plan.thisMonthLeftPaise, dir: 'out', source: 'goal', mainCategoryId: savingsCat });
     }
   }
 

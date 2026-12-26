@@ -14,6 +14,7 @@ const SOURCE: Record<FlowItem['source'], { icon: IconName; word: string }> = {
   bill: { icon: 'receipt-outline', word: 'Bill' },
   debt: { icon: 'trending-down', word: 'EMI / debt' },
   lent: { icon: 'hand-left-outline', word: 'Lent money due back' },
+  goal: { icon: 'flag-outline', word: 'Savings goal' },
 };
 const dm = (iso: string) => `${Number(iso.slice(8, 10))} ${monthShort(iso)}`;
 
@@ -38,7 +39,7 @@ export function ForecastCard({ f, today, onPress }: { f: Forecast; today: string
             ? `Planned payments and budgets are more than your money${f.shortOn ? `; it may run out around ${dm(f.shortOn)}` : ''}.`
             : f.shortOn
               ? `About ${rupees(f.perDayPaise)} a day, but money is tight around ${dm(f.shortOn)}.`
-              : `About ${rupees(f.perDayPaise)} a day for the ${f.daysLeft} ${f.daysLeft === 1 ? 'day' : 'days'} left, after bills, EMIs and budgets.`}
+              : `About ${rupees(f.perDayPaise)} a day for the ${f.daysLeft} ${f.daysLeft === 1 ? 'day' : 'days'} left, after bills, EMIs, goals and budgets.`}
         </Text>
       </Panel>
     </Pressable>
@@ -53,6 +54,8 @@ export default function ForecastScreen({ f, today, onBack, onSetBalances }: { f:
     { label: 'Bills and subscriptions', sub: 'Due before the month ends', paise: f.billsPaise, sign: -1, icon: 'receipt-outline', color: colors.expense },
     { label: 'EMIs and card bills', sub: 'Unpaid debt payments, overdue included', paise: f.debtsPaise, sign: -1, icon: 'trending-down', color: colors.expense },
     { label: 'Recurring payments', sub: 'Rent and other items still to be added', paise: f.recurringOutPaise, sign: -1, icon: 'repeat', color: colors.expense },
+    // shown only when a goal has a monthly plan
+    ...(f.goalsPaise > 0 ? [{ label: 'Savings goals', sub: 'Still to put aside this month to stay on plan', paise: f.goalsPaise, sign: -1 as const, icon: 'flag-outline' as IconName, color: colors.expense }] : []),
     { label: 'Budgets still to spend', sub: 'What your budgets allow, less the above', paise: f.budgetLeftPaise, sign: -1, icon: 'speedometer-outline', color: colors.expense },
   ];
   const byDate = new Map<string, FlowItem[]>();
