@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Alert, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import Shell from '../components/Shell';
 import { Goal, addGoal, deleteGoal, listGoals, moveGoalMoney, restoreSnapshot, takeSnapshot, updateGoal } from '../db';
+import { confirmDelete } from '../confirm';
 import { showToast } from '../toast';
 import AmountInput from '../components/AmountInput';
 import ProgressBar from '../components/ProgressBar';
@@ -55,12 +56,13 @@ export default function GoalsScreen({ onBack }: { onBack: () => void }) {
     load();
   };
 
-  const remove = (g: Goal) => {
-    const snap = takeSnapshot('goal', g.id);
-    deleteGoal(g.id);
-    load();
-    showToast(`Deleted ${g.name}`, { label: 'Undo', onPress: () => { restoreSnapshot(snap); load(); } });
-  };
+  const remove = (g: Goal) =>
+    confirmDelete(`Delete ${g.name}?`, 'The goal and its history are removed. You can undo right after.', () => {
+      const snap = takeSnapshot('goal', g.id);
+      deleteGoal(g.id);
+      load();
+      showToast(`Deleted ${g.name}`, { label: 'Undo', onPress: () => { restoreSnapshot(snap); load(); } });
+    });
 
   return (
     <Shell title="Savings goals" onBack={onBack}>

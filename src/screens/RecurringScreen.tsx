@@ -23,6 +23,7 @@ import CategoryPicker from '../components/CategoryPicker';
 import { Button, Chip } from '../components/ui';
 import BackHeader from '../components/BackHeader';
 import { parseToPaise, rupees, todayIso } from '../format';
+import { confirmDelete } from '../confirm';
 import { showToast } from '../toast';
 import { colors, radius } from '../theme';
 
@@ -93,12 +94,13 @@ export default function RecurringScreen({ onBack }: { onBack: () => void }) {
     setNote('');
   };
 
-  const remove = (r: Recurring) => {
-    const snap = takeSnapshot('recurring', r.id);
-    deleteRecurring(r.id);
-    setItems(listRecurring());
-    showToast('Recurring item deleted', { label: 'Undo', onPress: () => { restoreSnapshot(snap); setItems(listRecurring()); } });
-  };
+  const remove = (r: Recurring) =>
+    confirmDelete('Delete this recurring item?', 'Entries it already added stay in Entries. You can undo right after.', () => {
+      const snap = takeSnapshot('recurring', r.id);
+      deleteRecurring(r.id);
+      setItems(listRecurring());
+      showToast('Recurring item deleted', { label: 'Undo', onPress: () => { restoreSnapshot(snap); setItems(listRecurring()); } });
+    });
 
   const toggle = (r: Recurring) => {
     setRecurringActive(r.id, !r.active);

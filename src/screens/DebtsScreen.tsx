@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { Alert, BackHandler, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
@@ -15,31 +15,41 @@ import {
   takeSnapshot,
 } from '../db';
 import { showToast } from '../toast';
+import { confirmDelete } from '../confirm';
 import { rupees, todayIso } from '../format';
 import { refreshRemindersOnStart } from '../reminders';
 import BackHeader from '../components/BackHeader';
 import EmptyState from '../components/EmptyState';
-import { AddButton, IconBubble, LetterBubble, Panel, SectionHeader, shared } from '../components/Display';
+import { AddButton, IconBubble, Panel, SectionHeader, shared } from '../components/Display';
 import ProgressBar from '../components/ProgressBar';
 import { success, tick } from '../haptics';
 import { colors, radius, tint } from '../theme';
-import { DebtForm, PaymentForm } from './DebtForms';
+import { DebtForm, PaymentForm, ScheduleForm } from './DebtForms';
+import { DEBT_TYPES, debtType, isCard, ordinal } from '../debtTypes';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const monthLabel = (m: string) => `${MONTHS[Number(m.slice(5, 7)) - 1]} ${m.slice(0, 4)}`;
+// "5 Jan 2027" when the debt has a due day (clamped to the month's length), else "Jan 2027".
+function dueLabel(m: string, dueDay: number | null): string {
+  if (!dueDay) return monthLabel(m);
+  const last = new Date(Number(m.slice(0, 4)), Number(m.slice(5, 7)), 0).getDate();
+  return `${Math.min(dueDay, last)} ${monthLabel(m)}`;
+}
 
 type View_ =
   | { t: 'list' }
   | { t: 'detail'; id: number }
   | { t: 'debtForm'; id: number | null }
-  | { t: 'payForm'; debtId: number; payId: number | null };
+  | { t: 'payForm'; debtId: number; payId: number | null }
+  | { t: 'schedule'; debtId: number };
 
 export default function DebtsScreen() {
   const [debts, setDebts] = useState<Debt[]>([]);
   const [view, setView] = useState<View_>({ t: 'list' });
   const [payments, setPayments] = useState<DebtPayment[]>([]);
+  const [filter, setFilter] = useState<string>('all');
 
-  const detailId = view.t === 'detail' ? view.id : view.t === 'payForm' ? view.debtId : null;
+  const detailId = view.t === 'detail' ? view.id : view.t === 'payForm' || view.t === 'schedule' ? view.debtId : null;
 
   const reload = useCallback(() => {
     setDebts(listDebts());
@@ -56,7 +66,7 @@ export default function DebtsScreen() {
       // Android back button steps out of a form or detail view first.
       const sub = BackHandler.addEventListener('hardwareBackPress', () => {
         if (view.t === 'list') return false;
-        if (view.t === 'payForm') setView({ t: 'detail', id: view.debtId });
+        if (view.t === 'payForm' || view.t === 'schedule') setView({ t: 'detail', id: view.debtId });
         else if (view.t === 'debtForm' && view.id !== null) setView({ t: 'detail', id: view.id });
         else setView({ t: 'list' });
         return true;
@@ -75,6 +85,13 @@ export default function DebtsScreen() {
 
   const totalPlanned = debts.reduce((s, d) => s + d.plannedPaise, 0);
   const totalPaid = debts.reduce((s, d) => s + d.paidPaise, 0);
+  // Types that have at least one debt, in the order of DEBT_TYPES.
+  const groups = useMemo(
+    () => DEBT_TYPES.map((t) => ({ t, items: debts.filter((d) => debtType(d.type).key === t.key) })).filter((g) => g.items.length > 0),
+    [debts],
+  );
+  const thisMonth = todayIso().slice(0, 7);
+  const dueThisMonth = debts.reduce((s, d) => s + (d.nextMonth && d.nextMonth <= thisMonth ? (d.nextPaise ?? 0) : 0), 0);
 
   const done = (next: View_) => () => {
     void refreshRemindersOnStart();
@@ -85,7 +102,19 @@ export default function DebtsScreen() {
 
   if (view.t === 'debtForm') {
     const d = view.id === null ? null : (debts.find((x) => x.id === view.id) ?? null);
-    return <DebtForm key={view.id ?? 'new'} debt={d} onDone={done(view.id === null ? { t: 'list' } : { t: 'detail', id: view.id })} />;
+    const editId = view.id;
+    return (
+      <DebtForm
+        key={view.id ?? 'new'}
+        debt={d}
+        onDone={(newId) => done(editId !== null ? { t: 'detail', id: editId } : newId !== undefined ? { t: 'detail', id: newId } : { t: 'list' })()}
+      />
+    );
+  }
+  if (view.t === 'schedule') {
+    const d = debts.find((x) => x.id === view.debtId);
+    if (!d) return null;
+    return <ScheduleForm debt={d} onDone={done({ t: 'detail', id: view.debtId })} />;
   }
   if (view.t === 'payForm') {
     const d = debts.find((x) => x.id === view.debtId);
@@ -98,7 +127,15 @@ export default function DebtsScreen() {
     const d = debts.find((x) => x.id === view.id);
     if (!d) return null;
     const canRecalc = d.ratePct > 0 && !!d.interestStart && payments.length === 1 && !payments[0].paid;
-    const removeDebt = () => {
+    const removeDebt = () =>
+      confirmDelete(
+        `Delete ${d.name}?`,
+        d.logExpense && d.paidPaise > 0
+          ? 'Its payment plan and the expense entries its paid payments added are deleted too. You can undo right after.'
+          : 'Its payment plan is deleted too. You can undo right after.',
+        () => removeDebtNow(),
+      );
+    const removeDebtNow = () => {
       const snap = takeSnapshot('debt', d.id);
       deleteDebt(d.id);
       done({ t: 'list' })();
@@ -111,28 +148,43 @@ export default function DebtsScreen() {
       showToast('Payment deleted', { label: 'Undo', onPress: () => { restoreSnapshot(snap); reload(); } });
     };
     const payMenu = (p: DebtPayment) =>
-      Alert.alert(monthLabel(p.month), rupees(p.amountPaise), [
+      Alert.alert(dueLabel(p.month, d.dueDay), rupees(p.amountPaise), [
         { text: 'Edit', onPress: () => go({ t: 'payForm', debtId: d.id, payId: p.id }) },
-        { text: 'Delete', style: 'destructive', onPress: () => removePay(p) },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: () =>
+            confirmDelete(
+              `Delete the ${dueLabel(p.month, d.dueDay)} ${what}?`,
+              p.paid && d.logExpense ? 'Its expense entry is deleted too. You can undo right after.' : 'You can undo right after.',
+              () => removePay(p),
+            ),
+        },
         { text: 'Cancel', style: 'cancel' },
       ]);
     const pct = d.plannedPaise ? Math.min(100, Math.round((d.paidPaise / d.plannedPaise) * 100)) : 0;
     const paidCount = payments.filter((p) => p.paid).length;
+    const dt = debtType(d.type);
+    const card = isCard(d.type);
+    const what = card ? 'bill' : 'payment';
     return (
       <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
         <BackHeader title={d.name} onBack={() => go({ t: 'list' })} />
 
         <View style={shared.hero}>
-          <Text style={shared.heroLabel}>Still to pay</Text>
+          <Text style={shared.heroLabel}>{card ? 'Bills to pay' : 'Still to pay'}</Text>
           <Text style={shared.heroAmount} numberOfLines={1} adjustsFontSizeToFit>{rupees(Math.max(0, d.plannedPaise - d.paidPaise))}</Text>
           <ProgressBar pct={pct} height={6} color="#ffffff" trackColor={shared.heroTrack.backgroundColor} />
           <Text style={shared.heroCaption}>Paid {rupees(d.paidPaise)} of {rupees(d.plannedPaise)} planned · {pct}%</Text>
         </View>
 
         <Panel>
-          <InfoRow icon="cash-outline" label="Borrowed" value={rupees(d.principalPaise)} />
+          <InfoRow icon={dt.icon} label="Type" value={dt.label} />
+          <InfoRow icon="cash-outline" label={card ? 'Credit limit' : 'Borrowed'} value={rupees(d.principalPaise)} />
+          {d.dueDay ? <InfoRow icon="alarm-outline" label="Due day" value={`${ordinal(d.dueDay)} of each month`} /> : null}
           {d.ratePct > 0 ? <InfoRow icon="trending-up-outline" label="Interest" value={`${d.ratePct}% a year, from ${d.interestStart}`} /> : null}
-          <InfoRow icon="checkmark-done-outline" label="Payments made" value={`${paidCount} of ${payments.length}`} />
+          <InfoRow icon="checkmark-done-outline" label={card ? 'Bills paid' : 'Payments made'} value={`${paidCount} of ${payments.length}`} />
+          {!d.logExpense ? <InfoRow icon="eye-off-outline" label="Expenses" value="Paying adds no entry" /> : null}
           {d.note ? <InfoRow icon="document-text-outline" label="Note" value={d.note} /> : null}
           <View style={styles.actions}>
             <Pressable style={styles.actionBtn} onPress={() => go({ t: 'debtForm', id: d.id })} accessibilityRole="button">
@@ -153,13 +205,15 @@ export default function DebtsScreen() {
         </Panel>
 
         <Panel>
-          <SectionHeader icon="calendar-outline" color={colors.accent} title="Payment plan" />
+          <SectionHeader icon="calendar-outline" color={colors.accent} title={card ? 'Bills' : 'Payment plan'} />
           {payments.map((p) => (
             <Pressable key={p.id} style={styles.payRow} onPress={() => toggle(p)} accessibilityRole="checkbox" accessibilityState={{ checked: p.paid }}>
               <Ionicons name={p.paid ? 'checkmark-circle' : 'ellipse-outline'} size={26} color={p.paid ? colors.income : colors.muted} />
               <View style={styles.flex}>
-                <Text style={[shared.rowName, p.paid && styles.done]}>{monthLabel(p.month)}</Text>
-                <Text style={shared.rowSub}>{p.paid ? 'Paid' : 'Not paid yet'}</Text>
+                <Text style={[shared.rowName, p.paid && styles.done]}>{dueLabel(p.month, d.dueDay)}</Text>
+                <Text style={[shared.rowSub, !p.paid && p.month < thisMonth && styles.overdue]}>
+                  {p.paid ? 'Paid' : p.month < thisMonth ? 'Overdue' : p.month === thisMonth ? 'Due this month' : 'Not paid yet'}
+                </Text>
               </View>
               <Text style={[styles.amt, p.paid && styles.done]}>{rupees(p.amountPaise)}</Text>
               <Pressable onPress={() => payMenu(p)} style={styles.dots} accessibilityLabel="More actions">
@@ -167,17 +221,83 @@ export default function DebtsScreen() {
               </Pressable>
             </Pressable>
           ))}
-          {payments.length === 0 ? <Text style={shared.rowSub}>No payments planned yet.</Text> : null}
+          {payments.length === 0 ? <Text style={shared.rowSub}>No {what}s planned yet.</Text> : null}
         </Panel>
 
-        <AddButton label="Add a payment" onPress={() => go({ t: 'payForm', debtId: d.id, payId: null })} />
-        <Text style={styles.hint}>Tap a row to mark it paid or unpaid. Marking paid adds an expense for today to Entries; unmarking removes it.</Text>
+        <View style={styles.addRow}>
+          <Pressable style={styles.addBtn} onPress={() => go({ t: 'schedule', debtId: d.id })} accessibilityRole="button">
+            <Ionicons name="repeat-outline" size={18} color={colors.accent} />
+            <Text style={styles.link}>{card ? 'Monthly payments' : 'Monthly EMIs'}</Text>
+          </Pressable>
+          <Pressable style={styles.addBtn} onPress={() => go({ t: 'payForm', debtId: d.id, payId: null })} accessibilityRole="button">
+            <Ionicons name="add" size={18} color={colors.accent} />
+            <Text style={styles.link}>{card ? 'Add a bill' : 'One payment'}</Text>
+          </Pressable>
+        </View>
+        <Text style={styles.hint}>
+          {d.logExpense
+            ? 'Tap a row to mark it paid or unpaid. Marking paid adds an expense for today to Entries; unmarking removes it.'
+            : 'Tap a row to mark it paid or unpaid. This debt adds no expense entry when paid.'}
+        </Text>
       </ScrollView>
     );
   }
 
+  const renderDebt = (d: Debt) => {
+    const pct = d.plannedPaise ? Math.min(100, Math.round((d.paidPaise / d.plannedPaise) * 100)) : 0;
+    const cleared = d.plannedPaise > 0 && d.paidPaise >= d.plannedPaise;
+    const dt = debtType(d.type);
+    const card = isCard(d.type);
+    const overdue = !!d.nextMonth && d.nextMonth < thisMonth;
+    const sub = card
+      ? `Limit ${rupees(d.principalPaise)}${d.dueDay ? ` · due on the ${ordinal(d.dueDay)}` : ''}`
+      : `${rupees(d.paidPaise)} paid of ${rupees(d.plannedPaise)}${d.dueDay ? ` · ${ordinal(d.dueDay)}` : ''}`;
+    const pillColor = cleared ? colors.income : overdue ? colors.expense : colors.accent;
+    return (
+      <Pressable
+        key={d.id}
+        onPress={() => {
+          setPayments(listDebtPayments(d.id));
+          go({ t: 'detail', id: d.id });
+        }}
+        accessibilityRole="button"
+        accessibilityLabel={`${d.name}, ${dt.label}, ${rupees(Math.max(0, d.plannedPaise - d.paidPaise))} left`}
+      >
+        <Panel>
+          <View style={styles.row}>
+            <IconBubble name={dt.icon} color={dt.color} size={40} />
+            <View style={styles.flex}>
+              <Text style={styles.name} numberOfLines={1}>{d.name}</Text>
+              <Text style={shared.rowSub} numberOfLines={1}>{sub}</Text>
+            </View>
+            <View style={styles.right}>
+              <Text style={[styles.amt, cleared && { color: colors.income }]}>{rupees(Math.max(0, d.plannedPaise - d.paidPaise))}</Text>
+              <Text style={shared.rowSub}>{card ? 'to pay' : 'left'}</Text>
+            </View>
+          </View>
+          <ProgressBar pct={pct} height={6} color={cleared ? colors.income : dt.color} />
+          <View style={styles.row}>
+            <View style={[styles.pill, { backgroundColor: tint(pillColor, 0.12) }]}>
+              <Ionicons name={cleared ? 'checkmark-circle' : overdue ? 'alert-circle' : 'calendar-outline'} size={13} color={pillColor} />
+              <Text style={[styles.pillText, { color: pillColor }]}>
+                {cleared
+                  ? 'Cleared'
+                  : d.nextMonth
+                    ? `${overdue ? 'Overdue' : 'Next'}: ${dueLabel(d.nextMonth, d.dueDay)}${d.nextPaise ? ` · ${rupees(d.nextPaise)}` : ''}`
+                    : card ? 'No bills due' : 'No payments planned'}
+              </Text>
+            </View>
+            <View style={styles.flex} />
+            {!card ? <Text style={styles.pctText}>{pct}% paid</Text> : null}
+          </View>
+        </Panel>
+      </Pressable>
+    );
+  };
+
   const overall = totalPlanned ? Math.min(100, Math.round((totalPaid / totalPlanned) * 100)) : 0;
   const active = debts.filter((d) => !(d.plannedPaise > 0 && d.paidPaise >= d.plannedPaise)).length;
+  const shownGroups = filter === 'all' ? groups : groups.filter((g) => g.t.key === filter);
 
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
@@ -195,58 +315,49 @@ export default function DebtsScreen() {
             </View>
           </View>
           <View style={shared.stat}>
-            <View style={shared.statIcon}><Ionicons name="list" size={16} color={colors.accent} /></View>
+            <View style={shared.statIcon}><Ionicons name="alarm-outline" size={16} color={colors.expense} /></View>
             <View style={styles.flex}>
-              <Text style={shared.statLabel}>Active debts</Text>
-              <Text style={shared.statValue}>{active} of {debts.length}</Text>
+              <Text style={shared.statLabel}>Due now</Text>
+              <Text style={shared.statValue} numberOfLines={1} adjustsFontSizeToFit>{rupees(dueThisMonth)}</Text>
             </View>
           </View>
         </View>
+        <Text style={shared.heroCaption}>{active} of {debts.length} debts active</Text>
       </View>
 
-      {debts.map((d) => {
-        const pct = d.plannedPaise ? Math.min(100, Math.round((d.paidPaise / d.plannedPaise) * 100)) : 0;
-        const cleared = d.plannedPaise > 0 && d.paidPaise >= d.plannedPaise;
+      {groups.length > 1 ? (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterRow}>
+          {[{ key: 'all', label: 'All', icon: 'apps-outline' as const, color: colors.accent, n: debts.length }, ...groups.map((g) => ({ ...g.t, n: g.items.length }))].map(
+            (f) => {
+              const on = filter === f.key;
+              return (
+                <Pressable
+                  key={f.key}
+                  onPress={() => setFilter(f.key)}
+                  style={[styles.filterChip, on && { backgroundColor: f.color, borderColor: f.color }]}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: on }}
+                >
+                  <Ionicons name={f.icon} size={14} color={on ? '#ffffff' : f.color} />
+                  <Text style={[styles.filterText, on && styles.onColor]}>{f.label}</Text>
+                  <Text style={[styles.filterCount, on && styles.onColor]}>{f.n}</Text>
+                </Pressable>
+              );
+            },
+          )}
+        </ScrollView>
+      ) : null}
+
+      {shownGroups.map((g) => {
+        const left = g.items.reduce((s, d) => s + Math.max(0, d.plannedPaise - d.paidPaise), 0);
         return (
-          <Pressable
-            key={d.id}
-            onPress={() => {
-              setPayments(listDebtPayments(d.id));
-              go({ t: 'detail', id: d.id });
-            }}
-          >
-            <Panel>
-              <View style={styles.row}>
-                <LetterBubble name={d.name} />
-                <View style={styles.flex}>
-                  <Text style={styles.name} numberOfLines={1}>{d.name}</Text>
-                  <Text style={shared.rowSub}>{rupees(d.paidPaise)} paid of {rupees(d.plannedPaise)}</Text>
-                </View>
-                <View style={styles.right}>
-                  <Text style={[styles.amt, cleared && { color: colors.income }]}>{rupees(Math.max(0, d.plannedPaise - d.paidPaise))}</Text>
-                  <Text style={shared.rowSub}>left</Text>
-                </View>
-              </View>
-              <ProgressBar pct={pct} height={6} color={cleared ? colors.income : colors.accent} />
-              <View style={styles.row}>
-                {cleared ? (
-                  <View style={[styles.pill, { backgroundColor: tint(colors.income, 0.14) }]}>
-                    <Ionicons name="checkmark-circle" size={13} color={colors.income} />
-                    <Text style={[styles.pillText, { color: colors.income }]}>Cleared</Text>
-                  </View>
-                ) : (
-                  <View style={[styles.pill, { backgroundColor: tint(colors.accent, 0.12) }]}>
-                    <Ionicons name="calendar-outline" size={13} color={colors.accent} />
-                    <Text style={[styles.pillText, { color: colors.accent }]}>Next: {d.nextMonth ? monthLabel(d.nextMonth) : '-'}</Text>
-                  </View>
-                )}
-                <View style={styles.flex} />
-                <Text style={styles.pctText}>{pct}% paid</Text>
-              </View>
-            </Panel>
-          </Pressable>
+          <View key={g.t.key} style={styles.group}>
+            <SectionHeader icon={g.t.icon} color={g.t.color} title={g.t.key === 'other' ? 'Other debts' : `${g.t.label}${g.items.length > 1 ? 's' : ''}`} right={`${rupees(left)} left`} />
+            {g.items.map((d) => renderDebt(d))}
+          </View>
         );
       })}
+
       {debts.length === 0 ? (
         <Panel>
           <EmptyState icon="cash-outline" title="No debts" text="Add a debt to plan and track its payments." />
@@ -288,5 +399,20 @@ const styles = StyleSheet.create({
   link: { color: colors.accent, fontWeight: '700', fontSize: 14 },
   danger: { color: colors.expense, fontWeight: '700', fontSize: 14 },
   payRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 6, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line },
+  overdue: { color: colors.expense, fontWeight: '600' },
+  addRow: { flexDirection: 'row', gap: 10 },
+  addBtn: {
+    flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, minHeight: 48,
+    borderRadius: radius + 4, borderWidth: 1.5, borderStyle: 'dashed', borderColor: tint(colors.accent, 0.5), backgroundColor: tint(colors.accent, 0.06),
+  },
+  filterRow: { gap: 8, paddingVertical: 2 },
+  filterChip: {
+    flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, paddingVertical: 8,
+    borderRadius: 20, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.line,
+  },
+  filterText: { fontSize: 13, fontWeight: '600', color: colors.text },
+  filterCount: { fontSize: 12, fontWeight: '700', color: colors.muted },
+  onColor: { color: '#ffffff' },
+  group: { gap: 10 },
   hint: { textAlign: 'center', color: colors.muted, fontSize: 12, marginTop: 4, lineHeight: 18 },
 });

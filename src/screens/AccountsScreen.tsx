@@ -13,6 +13,7 @@ import {
   setOpeningBalance,
   takeSnapshot,
 } from '../db';
+import { confirmDelete } from '../confirm';
 import { showToast } from '../toast';
 import AmountInput from '../components/AmountInput';
 import DateField from '../components/DateField';
@@ -55,12 +56,13 @@ export default function AccountsScreen({ onBack }: { onBack: () => void }) {
     reload();
   };
 
-  const remove = (t: Transfer) => {
-    const snap = takeSnapshot('transfer', t.id);
-    deleteTransfer(t.id);
-    reload();
-    showToast(`Transfer deleted: ${rupees(t.amountPaise)}`, { label: 'Undo', onPress: () => { restoreSnapshot(snap); reload(); } });
-  };
+  const remove = (t: Transfer) =>
+    confirmDelete(`Delete this transfer of ${rupees(t.amountPaise)}?`, `${t.fromName} to ${t.toName}. You can undo right after.`, () => {
+      const snap = takeSnapshot('transfer', t.id);
+      deleteTransfer(t.id);
+      reload();
+      showToast(`Transfer deleted: ${rupees(t.amountPaise)}`, { label: 'Undo', onPress: () => { restoreSnapshot(snap); reload(); } });
+    });
 
   const chips = (selected: number | null, pick: (id: number) => void) => (
     <View style={styles.chips}>

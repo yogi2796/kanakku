@@ -8,6 +8,7 @@ import CategoryPicker from '../components/CategoryPicker';
 import { Button, Chip } from '../components/ui';
 import { Account, Category, Kind, Txn, deleteTransaction, duplicateTransaction, getAccounts, getCategories, restoreSnapshot, takeSnapshot, updateTransaction } from '../db';
 import { parseToPaise, todayIso } from '../format';
+import { confirmDelete } from '../confirm';
 import { showToast } from '../toast';
 import { colors, radius } from '../theme';
 
@@ -34,12 +35,13 @@ export default function EditEntryScreen({ txn, onDone }: { txn: Txn; onDone: () 
     setCategoryId(k === txn.kind ? txn.categoryId : cats.length ? cats[0].id : null);
   };
 
-  const remove = () => {
-    const snap = takeSnapshot('transaction', txn.id);
-    deleteTransaction(txn.id);
-    showToast('Entry deleted', { label: 'Undo', onPress: () => restoreSnapshot(snap) });
-    onDone();
-  };
+  const remove = () =>
+    confirmDelete('Delete this entry?', 'You can undo right after.', () => {
+      const snap = takeSnapshot('transaction', txn.id);
+      deleteTransaction(txn.id);
+      showToast('Entry deleted', { label: 'Undo', onPress: () => restoreSnapshot(snap) });
+      onDone();
+    });
 
   const copyToToday = () => {
     if (duplicateTransaction(txn.id, todayIso())) showToast('Copied to today');

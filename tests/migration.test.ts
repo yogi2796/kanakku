@@ -108,6 +108,17 @@ describe('upgrading the database that is already on the phone', () => {
     expect(db.addCategory('Rent - Chennai', 'expense')).toMatch(/already exists/); // names stay unique among main categories
   });
 
+  it('gives old debts a type, no due day, and keeps adding expenses when paid (v6)', async () => {
+    const db = await upgradedDb(OLD_SCHEMA_SQL);
+    for (const d of db.listDebts()) expect([d.type, d.dueDay, d.logExpense]).toEqual(['other', null, true]);
+    const gold = db.listDebts().find((d) => d.name === 'Gold loan - Girija')!;
+    const pay = db.listDebtPayments(gold.id).find((p) => !p.paid)!;
+    const before = db.listTransactions().length;
+    db.setPaymentPaid(pay.id, true, '2027-01-05');
+    expect(db.listTransactions()).toHaveLength(before + 1);
+    expect(db.schemaVersion()).toBe(db.SCHEMA_VERSION);
+  });
+
   it('leaves the data completely unchanged when the upgrade fails part-way', async () => {
     // A damaged recurring table (no note column) makes one upgrade step fail after earlier steps succeeded.
     const damaged = OLD_SCHEMA_SQL.replace("note TEXT NOT NULL DEFAULT '', start_month", 'start_month').replace(

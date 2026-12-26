@@ -1,11 +1,18 @@
 import React, { useMemo, useState } from 'react';
 import { Animated, Dimensions, PanResponder, StyleSheet, Text, View } from 'react-native';
 import { colors, radius } from '../theme';
+import { confirmDelete } from '../confirm';
 
 const THRESHOLD = 90;
 
-// Drag a row to the left past the threshold to delete it. Built on PanResponder, so it needs no extra package.
-export default function SwipeRow({ children, onDelete }: { children: React.ReactNode; onDelete: () => void }) {
+// Drag a row to the left past the threshold to delete it; the row stays open while the app asks to confirm.
+// Built on PanResponder, so it needs no extra package.
+export default function SwipeRow({ children, onDelete, confirmTitle, confirmMessage = 'You can undo right after.' }: {
+  children: React.ReactNode;
+  onDelete: () => void;
+  confirmTitle: string;
+  confirmMessage?: string;
+}) {
   const [x] = useState(() => new Animated.Value(0));
   const pan = useMemo(
     () =>
@@ -16,7 +23,13 @@ export default function SwipeRow({ children, onDelete }: { children: React.React
       },
       onPanResponderRelease: (_, g) => {
         if (g.dx < -THRESHOLD) {
-          Animated.timing(x, { toValue: -Dimensions.get('window').width, duration: 150, useNativeDriver: true }).start(() => onDelete());
+          Animated.spring(x, { toValue: -THRESHOLD, useNativeDriver: true }).start();
+          confirmDelete(
+            confirmTitle,
+            confirmMessage,
+            () => Animated.timing(x, { toValue: -Dimensions.get('window').width, duration: 150, useNativeDriver: true }).start(() => onDelete()),
+            () => Animated.spring(x, { toValue: 0, useNativeDriver: true }).start(),
+          );
         } else {
           Animated.spring(x, { toValue: 0, useNativeDriver: true }).start();
         }
@@ -25,7 +38,7 @@ export default function SwipeRow({ children, onDelete }: { children: React.React
         Animated.spring(x, { toValue: 0, useNativeDriver: true }).start();
       },
     }),
-    [x, onDelete],
+    [x, onDelete, confirmTitle, confirmMessage],
   );
 
   return (

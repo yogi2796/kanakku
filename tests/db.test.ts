@@ -723,3 +723,60 @@ describe('reports over a date range', () => {
     expect(s.byGoal).toEqual([{ name: 'Emergency', inPaise: rs(10000), outPaise: rs(2000), savedPaise: rs(8000), targetPaise: rs(100000) }]);
   });
 });
+
+describe('debt types, monthly EMIs and credit cards', () => {
+  it('lists every month in a range, across years', async () => {
+    const db = await emptyDb();
+    expect(db.monthRange('2026-11', '2027-02')).toEqual(['2026-11', '2026-12', '2027-01', '2027-02']);
+    expect(db.monthRange('2026-05', '2026-05')).toEqual(['2026-05']);
+    expect(db.monthRange('2026-05', '2026-04')).toEqual([]);
+  });
+
+  it('works out the EMI on a reducing balance, rounded up to a rupee', async () => {
+    const db = await emptyDb();
+    expect(db.emiFor(rs(100000), 12, 12)).toBe(rs(8885)); // 8884.88
+    expect(db.emiFor(rs(12000), 0, 12)).toBe(rs(1000));
+    expect(db.emiFor(rs(10000), 0, 3)).toBe(rs(3334));
+    expect(db.emiFor(rs(10000), 10, 0)).toBe(0);
+  });
+
+  it('adds one payment a month from the first to the last month and skips months already planned', async () => {
+    const db = await emptyDb();
+    db.addDebt({ name: 'Bike', principalPaise: rs(60000), note: '', ratePct: 0, interestStart: null, type: 'vehicle', dueDay: 5 });
+    const bike = debtId(db, 'Bike');
+    db.addPayment(bike, '2027-01', rs(7000));
+    expect(db.addPaymentSchedule(bike, '2026-11', '2027-04', rs(5000))).toEqual({ added: 5, skipped: 1 });
+    const pays = db.listDebtPayments(bike);
+    expect(pays.map((p) => p.month)).toEqual(['2026-11', '2026-12', '2027-01', '2027-02', '2027-03', '2027-04']);
+    expect(pays.find((p) => p.month === '2027-01')!.amountPaise).toBe(rs(7000));
+    const d = db.listDebts()[0];
+    expect([d.type, d.dueDay, d.logExpense, d.plannedPaise, d.nextMonth, d.nextPaise]).toEqual(['vehicle', 5, true, rs(32000), '2026-11', rs(5000)]);
+  });
+
+  it('stores the type, due day and expense choice, and changes them on edit', async () => {
+    const db = await emptyDb();
+    db.addDebt({ name: 'Old', principalPaise: rs(1000), note: '', ratePct: 0, interestStart: null });
+    let d = db.listDebts()[0];
+    expect([d.type, d.dueDay, d.logExpense]).toEqual(['other', null, true]); // defaults
+    db.updateDebt(d.id, { name: 'Old', principalPaise: rs(1000), note: '', ratePct: 0, interestStart: null, type: 'hand', dueDay: 40, logExpense: false });
+    d = db.listDebts()[0];
+    expect([d.type, d.dueDay, d.logExpense]).toEqual(['hand', null, false]); // a day past 31 is dropped
+    expect(db.debtIdByName('Old')).toBe(d.id);
+    expect(db.debtIdByName('Nope')).toBeNull();
+  });
+
+  it('a credit card bill marked paid adds no expense when the card is set not to', async () => {
+    const db = await emptyDb();
+    db.addDebt({ name: 'My card', principalPaise: rs(100000), note: '', ratePct: 0, interestStart: null, type: 'card', dueDay: 18, logExpense: false });
+    const card = debtId(db, 'My card');
+    db.addPayment(card, '2026-12', rs(15400));
+    const [bill] = db.listDebtPayments(card);
+    const before = db.listTransactions().length;
+    db.setPaymentPaid(bill.id, true, '2026-12-18');
+    expect(db.listDebtPayments(card)[0].paid).toBe(true);
+    expect(db.listTransactions()).toHaveLength(before);
+    db.setPaymentPaid(bill.id, false, '2026-12-18');
+    expect(db.listDebtPayments(card)[0].paid).toBe(false);
+    expect(db.listDebts()[0].paidPaise).toBe(0);
+  });
+});

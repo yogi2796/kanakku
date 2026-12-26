@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { FlatList, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Txn } from '../db';
 import { compactRupees, dayLabel, monthShort, rupees, weekdayShort } from '../format';
@@ -50,7 +50,9 @@ export function EntryRow(props: { t: Txn; onPress: () => void; onLongPress: () =
       </Text>
     </Pressable>
   );
-  return props.onDelete ? <SwipeRow onDelete={props.onDelete}>{row}</SwipeRow> : row;
+  return props.onDelete ? (
+    <SwipeRow onDelete={props.onDelete} confirmTitle={`Delete ${t.categoryName}, ${rupees(t.amountPaise)}?`}>{row}</SwipeRow>
+  ) : row;
 }
 
 function Totals({ income, spent }: { income: number; spent: number }) {
@@ -72,49 +74,34 @@ function Totals({ income, spent }: { income: number; spent: number }) {
   );
 }
 
-// ---------- Timeline: days side by side on a line, oldest on the left, opening on the newest ----------
+// ---------- Timeline: days down a vertical line, newest at the top ----------
 export function Timeline(props: { days: DayGroup[]; today: string; onEdit: (t: Txn) => void; onMore: (t: Txn) => void }) {
-  const { width } = useWindowDimensions();
-  const colW = Math.min(340, Math.round(width * 0.8));
-  const step = colW + 12;
-  const days = useMemo(() => [...props.days].reverse(), [props.days]);
-
+  const { days } = props;
   return (
-    <View style={styles.timeline}>
-      <Text style={styles.swipeHint}>
-        <Ionicons name="swap-horizontal" size={13} color={colors.muted} /> Swipe sideways to move through the days
-      </Text>
-      <FlatList
-        horizontal
-        data={days}
-        keyExtractor={(d) => d.date}
-        showsHorizontalScrollIndicator={false}
-        snapToInterval={step}
-        decelerationRate="fast"
-        contentContainerStyle={styles.timelineContent}
-        getItemLayout={(_, index) => ({ length: step, offset: step * index, index })}
-        initialScrollIndex={Math.max(0, days.length - 1)}
-        renderItem={({ item: d, index }) => {
-          const isToday = d.date === props.today;
-          return (
-            <View style={{ width: colW, marginRight: 12 }}>
-              <View style={styles.axis}>
-                <View style={[styles.axisLine, index === 0 && styles.axisHidden]} />
-                <View style={[styles.axisDot, isToday && styles.axisDotToday]} />
-                <View style={[styles.axisLine, index === days.length - 1 && styles.axisHidden]} />
+    <View>
+      {days.map((d, index) => {
+        const isToday = d.date === props.today;
+        const last = index === days.length - 1;
+        return (
+          <View key={d.date} style={styles.tlRow}>
+            {/* The rail: the date badge sits on the line, which runs on to the next day */}
+            <View style={styles.rail}>
+              <View style={[styles.railTop, index === 0 && styles.axisHidden]} />
+              <View style={[styles.dateBadge, isToday && { backgroundColor: colors.accentFill }]}>
+                <Text style={[styles.dateWeek, isToday && styles.onAccent]}>{weekdayShort(d.date).toUpperCase()}</Text>
+                <Text style={[styles.dateNum, isToday && styles.onAccent]}>{Number(d.date.slice(8, 10))}</Text>
+                <Text style={[styles.dateMonth, isToday && styles.onAccent]}>{monthShort(d.date)}</Text>
               </View>
+              <View style={[styles.railLine, last && styles.axisHidden]} />
+            </View>
+            <View style={[styles.tlBody, last && styles.tlBodyLast]}>
               <View style={[styles.dayCard, isToday && styles.dayCardToday]}>
                 <View style={styles.dayCardHead}>
-                  <View style={[styles.dateBadge, isToday && { backgroundColor: colors.accentFill }]}>
-                    <Text style={[styles.dateWeek, isToday && styles.onAccent]}>{weekdayShort(d.date).toUpperCase()}</Text>
-                    <Text style={[styles.dateNum, isToday && styles.onAccent]}>{Number(d.date.slice(8, 10))}</Text>
-                    <Text style={[styles.dateMonth, isToday && styles.onAccent]}>{monthShort(d.date)}</Text>
-                  </View>
                   <View style={styles.flex}>
                     <Text style={styles.dayTitle}>{dayLabel(d.date, props.today)}</Text>
                     <Text style={styles.meta}>{d.items.length} {d.items.length === 1 ? 'entry' : 'entries'}</Text>
-                    <Totals income={d.incomePaise} spent={d.spentPaise} />
                   </View>
+                  <Totals income={d.incomePaise} spent={d.spentPaise} />
                 </View>
                 <View style={styles.dayItems}>
                   {d.items.map((t) => (
@@ -123,9 +110,9 @@ export function Timeline(props: { days: DayGroup[]; today: string; onEdit: (t: T
                 </View>
               </View>
             </View>
-          );
-        }}
-      />
+          </View>
+        );
+      })}
     </View>
   );
 }
@@ -266,18 +253,17 @@ const styles = StyleSheet.create({
   pill: { flexDirection: 'row', alignItems: 'center', gap: 3, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 10 },
   pillText: { fontSize: 12, fontWeight: '700' },
 
-  timeline: { gap: 4, marginHorizontal: -16 },
-  swipeHint: { fontSize: 12, color: colors.muted, paddingHorizontal: 20 },
-  timelineContent: { paddingHorizontal: 16, alignItems: 'flex-start' },
-  axis: { flexDirection: 'row', alignItems: 'center', height: 24, marginHorizontal: -6 }, // reaches into the gaps so the line is unbroken
-  axisLine: { flex: 1, height: 2, backgroundColor: tint(colors.accent, 0.3) },
+  tlRow: { flexDirection: 'row', gap: 10 },
+  rail: { width: 56, alignItems: 'center' },
+  railTop: { width: 2, height: 6, backgroundColor: tint(colors.accent, 0.3) },
+  railLine: { width: 2, flex: 1, backgroundColor: tint(colors.accent, 0.3) },
   axisHidden: { backgroundColor: 'transparent' },
-  axisDot: { width: 12, height: 12, borderRadius: 6, backgroundColor: colors.accentFill, borderWidth: 2, borderColor: colors.bg },
-  axisDotToday: { width: 18, height: 18, borderRadius: 9, borderWidth: 4, borderColor: tint(colors.accent, 0.3) },
+  tlBody: { flex: 1, paddingTop: 6, paddingBottom: 14 },
+  tlBodyLast: { paddingBottom: 0 },
   dayCard: { backgroundColor: colors.card, borderRadius: radius + 6, padding: 14, gap: 8, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line },
   dayCardToday: { borderColor: colors.accent, borderWidth: 1.5 },
-  dayCardHead: { flexDirection: 'row', gap: 12, alignItems: 'center' },
-  dateBadge: { width: 60, paddingVertical: 6, borderRadius: 14, alignItems: 'center', backgroundColor: tint(colors.accent, 0.1) },
+  dayCardHead: { flexDirection: 'row', gap: 8, alignItems: 'flex-start' },
+  dateBadge: { width: 56, paddingVertical: 6, borderRadius: 14, alignItems: 'center', backgroundColor: tint(colors.accent, 0.12) },
   dateWeek: { fontSize: 11, fontWeight: '700', color: colors.accent, letterSpacing: 0.5 },
   dateNum: { fontSize: 24, fontWeight: '800', color: colors.text, lineHeight: 28 },
   dateMonth: { fontSize: 11, fontWeight: '600', color: colors.muted },

@@ -71,7 +71,7 @@ function addSubCategories(): void {
 }
 
 // Bump this whenever the tables change. A database with a lower number gets a safety copy, then the upgrade.
-export const SCHEMA_VERSION = 5;
+export const SCHEMA_VERSION = 6;
 
 export function schemaVersion(): number {
   return db.getFirstSync<{ user_version: number }>('PRAGMA user_version')?.user_version ?? 0;
@@ -201,6 +201,10 @@ function applySchema(): void {
   addColumnIfMissing('debts', 'rate_pct', 'REAL NOT NULL DEFAULT 0');
   addColumnIfMissing('debts', 'interest_start', 'TEXT');
   addColumnIfMissing('transactions', 'tag', "TEXT NOT NULL DEFAULT ''");
+  // v6: what kind of debt it is, the day of the month payments fall due, and whether paying adds an expense.
+  addColumnIfMissing('debts', 'type', "TEXT NOT NULL DEFAULT 'other'");
+  addColumnIfMissing('debts', 'due_day', 'INTEGER');
+  addColumnIfMissing('debts', 'log_expense', 'INTEGER NOT NULL DEFAULT 1');
   widenRecurringDayLimit();
   addSubCategories();
   seedDefaults();
@@ -246,17 +250,25 @@ export interface Debt {
   nextMonth: string | null;
   ratePct: number;
   interestStart: string | null;
+  type: string; // a DebtType key, see src/debtTypes.ts
+  dueDay: number | null; // 1-31
+  logExpense: boolean; // marking a payment paid adds an expense entry
+  nextPaise: number | null; // amount of the next unpaid payment
 }
 export interface DebtPayment { id: number; month: string; amountPaise: number; paid: boolean }
 
 export function listDebts(): Debt[] {
-  return db.getAllSync<Debt>(
-    `SELECT d.id, d.name, d.principal_paise AS principalPaise, d.note, d.rate_pct AS ratePct, d.interest_start AS interestStart,
-            COALESCE((SELECT SUM(amount_paise) FROM debt_payments p WHERE p.debt_id = d.id), 0) AS plannedPaise,
-            COALESCE((SELECT SUM(amount_paise) FROM debt_payments p WHERE p.debt_id = d.id AND p.paid = 1), 0) AS paidPaise,
-            (SELECT MIN(month) FROM debt_payments p WHERE p.debt_id = d.id AND p.paid = 0) AS nextMonth
-       FROM debts d ORDER BY d.id`,
-  );
+  return db
+    .getAllSync<Omit<Debt, 'logExpense'> & { logExpense: number }>(
+      `SELECT d.id, d.name, d.principal_paise AS principalPaise, d.note, d.rate_pct AS ratePct, d.interest_start AS interestStart,
+              d.type, d.due_day AS dueDay, d.log_expense AS logExpense,
+              COALESCE((SELECT SUM(amount_paise) FROM debt_payments p WHERE p.debt_id = d.id), 0) AS plannedPaise,
+              COALESCE((SELECT SUM(amount_paise) FROM debt_payments p WHERE p.debt_id = d.id AND p.paid = 1), 0) AS paidPaise,
+              (SELECT MIN(month) FROM debt_payments p WHERE p.debt_id = d.id AND p.paid = 0) AS nextMonth,
+              (SELECT amount_paise FROM debt_payments p WHERE p.debt_id = d.id AND p.paid = 0 ORDER BY month, id LIMIT 1) AS nextPaise
+         FROM debts d ORDER BY d.id`,
+    )
+    .map((d) => ({ ...d, logExpense: d.logExpense === 1 }));
 }
 
 export function listDebtPayments(debtId: number): DebtPayment[] {
@@ -272,13 +284,18 @@ export function listDebtPayments(debtId: number): DebtPayment[] {
 // unticking removes that expense again so Home's totals stay right.
 export function setPaymentPaid(id: number, paid: boolean, todayIso: string): void {
   db.withTransactionSync(() => {
-    const p = db.getFirstSync<{ month: string; amount_paise: number; txn_id: number | null; name: string }>(
-      'SELECT p.month, p.amount_paise, p.txn_id, d.name FROM debt_payments p JOIN debts d ON d.id = p.debt_id WHERE p.id = ?',
+    const p = db.getFirstSync<{ month: string; amount_paise: number; txn_id: number | null; name: string; log_expense: number }>(
+      'SELECT p.month, p.amount_paise, p.txn_id, d.name, d.log_expense FROM debt_payments p JOIN debts d ON d.id = p.debt_id WHERE p.id = ?',
       id,
     );
     if (!p) return;
     if (paid) {
       if (p.txn_id !== null) return;
+      // Some debts (often credit cards, whose purchases are already entered as expenses) add no entry.
+      if (p.log_expense === 0) {
+        db.runSync('UPDATE debt_payments SET paid = 1 WHERE id = ?', id);
+        return;
+      }
       const cat =
         db.getFirstSync<{ id: number }>("SELECT id FROM categories WHERE kind = 'expense' AND name = 'EMI / Debt' AND parent_id IS NULL") ??
         db.getFirstSync<{ id: number }>("SELECT id FROM categories WHERE kind = 'expense' AND parent_id IS NULL ORDER BY id");
@@ -993,13 +1010,28 @@ export function deleteAllData(): void {
 }
 
 // ---------- Debts: editing and interest ----------
-export interface DebtInput { name: string; principalPaise: number; note: string; ratePct: number; interestStart: string | null }
+export interface DebtInput {
+  name: string;
+  principalPaise: number; // amount borrowed; the credit limit for a credit card
+  note: string;
+  ratePct: number;
+  interestStart: string | null;
+  type?: string;
+  dueDay?: number | null;
+  logExpense?: boolean;
+}
+
+const debtExtras = (d: DebtInput): [string, number | null, number] => [
+  d.type ?? 'other',
+  d.dueDay && d.dueDay >= 1 && d.dueDay <= 31 ? Math.round(d.dueDay) : null,
+  d.logExpense === false ? 0 : 1,
+];
 
 export function addDebt(d: DebtInput): string | null {
   return guard(() =>
     db.runSync(
-      'INSERT INTO debts (name, principal_paise, note, rate_pct, interest_start) VALUES (?, ?, ?, ?, ?)',
-      d.name, d.principalPaise, d.note, d.ratePct, d.interestStart,
+      'INSERT INTO debts (name, principal_paise, note, rate_pct, interest_start, type, due_day, log_expense) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+      d.name, d.principalPaise, d.note, d.ratePct, d.interestStart, ...debtExtras(d),
     ),
   );
 }
@@ -1007,10 +1039,55 @@ export function addDebt(d: DebtInput): string | null {
 export function updateDebt(id: number, d: DebtInput): string | null {
   return guard(() =>
     db.runSync(
-      'UPDATE debts SET name = ?, principal_paise = ?, note = ?, rate_pct = ?, interest_start = ? WHERE id = ?',
-      d.name, d.principalPaise, d.note, d.ratePct, d.interestStart, id,
+      'UPDATE debts SET name = ?, principal_paise = ?, note = ?, rate_pct = ?, interest_start = ?, type = ?, due_day = ?, log_expense = ? WHERE id = ?',
+      d.name, d.principalPaise, d.note, d.ratePct, d.interestStart, ...debtExtras(d), id,
     ),
   );
+}
+
+// The id of a debt by its (unique) name, or null.
+export function debtIdByName(name: string): number | null {
+  return db.getFirstSync<{ id: number }>('SELECT id FROM debts WHERE name = ?', name)?.id ?? null;
+}
+
+// Every month from `from` to `to`, both included ("YYYY-MM"). Empty when `to` is before `from`.
+export function monthRange(from: string, to: string): string[] {
+  const [fy, fm] = from.split('-').map(Number);
+  const [ty, tm] = to.split('-').map(Number);
+  const n = (ty - fy) * 12 + (tm - fm) + 1;
+  const out: string[] = [];
+  for (let i = 0; i < Math.min(n, 600); i++) {
+    const k = fy * 12 + (fm - 1) + i;
+    out.push(`${Math.floor(k / 12)}-${String((k % 12) + 1).padStart(2, '0')}`);
+  }
+  return out;
+}
+
+// The monthly EMI for a loan repaid over `months` at a yearly rate (reducing balance), rounded up to a rupee.
+export function emiFor(principalPaise: number, ratePct: number, months: number): number {
+  if (months <= 0 || principalPaise <= 0) return 0;
+  const p = principalPaise / 100;
+  const r = ratePct / 1200;
+  const emi = r === 0 ? p / months : (p * r * (1 + r) ** months) / ((1 + r) ** months - 1);
+  return Math.ceil(emi - 1e-9) * 100;
+}
+
+// Adds one payment of `amountPaise` for every month from `from` to `to`. Months that already have a payment
+// for this debt are left alone. Returns how many were added and skipped.
+export function addPaymentSchedule(debtId: number, from: string, to: string, amountPaise: number): { added: number; skipped: number } {
+  const have = new Set(db.getAllSync<{ month: string }>('SELECT month FROM debt_payments WHERE debt_id = ?', debtId).map((r) => r.month));
+  let added = 0;
+  let skipped = 0;
+  db.withTransactionSync(() => {
+    for (const m of monthRange(from, to)) {
+      if (have.has(m)) skipped++;
+      else {
+        db.runSync('INSERT INTO debt_payments (debt_id, month, amount_paise) VALUES (?, ?, ?)', debtId, m, amountPaise);
+        added++;
+      }
+    }
+  });
+  return { added, skipped };
 }
 
 // Removes the debt, its payments and any expense entries those payments created.

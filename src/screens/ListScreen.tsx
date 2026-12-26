@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Alert, AppState, FlatList, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import EmptyState from '../components/EmptyState';
+import { confirmDelete as confirmDeleteFn } from '../confirm';
 import Fab from '../components/Fab';
 import { CalendarView, EntryRow, Timeline, groupByDay } from '../components/EntryViews';
 import { Ionicons } from '@expo/vector-icons';
@@ -105,7 +106,11 @@ export default function ListScreen() {
     Alert.alert(`${t.categoryName}, ${rupees(t.amountPaise)}`, `${t.date}`, [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Copy to today', onPress: () => { duplicateTransaction(t.id, todayIso()); showToast('Copied to today'); reload(); } },
-      { text: 'Delete', style: 'destructive', onPress: () => swipeDelete(t) },
+      {
+        text: 'Delete',
+        style: 'destructive',
+        onPress: () => confirmDeleteFn(`Delete ${t.categoryName}, ${rupees(t.amountPaise)}?`, 'You can undo right after.', () => swipeDelete(t)),
+      },
     ]);
   };
 

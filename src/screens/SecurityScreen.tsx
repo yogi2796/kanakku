@@ -1,3 +1,4 @@
+import { confirmDelete } from '../confirm';
 import React, { useEffect, useState } from 'react';
 import { Alert, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import * as LocalAuthentication from 'expo-local-authentication';
@@ -49,7 +50,9 @@ export default function SecurityScreen({ onBack }: { onBack: () => void }) {
 
   const remove = () => {
     if (!checkPin(current)) return Alert.alert('Wrong PIN', 'Enter the current PIN to remove it.');
-    removePin().then(() => { setEnabled(false); setBio(false); reset(); });
+    confirmDelete('Remove the PIN?', 'The app will open without asking for a PIN or fingerprint.', () => {
+      removePin().then(() => { setEnabled(false); setBio(false); reset(); });
+    }, undefined, 'Remove');
   };
 
   const field = (label: string, value: string, set: (v: string) => void) => (
