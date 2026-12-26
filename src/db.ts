@@ -1718,3 +1718,44 @@ export function addRepayment(lentId: number, amountPaise: number, date: string, 
 export function deleteRepayment(id: number): void {
   db.runSync('DELETE FROM lent_repayments WHERE id = ?', id);
 }
+
+// ---------- Monthly summary ----------
+export interface MonthFacts {
+  month: string;
+  incomePaise: number;
+  expensePaise: number;
+  cats: { name: string; paise: number }[]; // spending by main category, largest first
+  entryCount: number;
+  spendDays: number; // days with at least one expense
+  biggest: { name: string; note: string; paise: number; date: string } | null;
+  emiPaidPaise: number; // what went to debts in the month
+}
+
+export function monthFacts(month: string): MonthFacts {
+  const like = `${month}%`;
+  const sum = monthSummary(month);
+  const n = db.getFirstSync<{ n: number; d: number }>(
+    "SELECT COUNT(*) AS n, COUNT(DISTINCT CASE WHEN kind = 'expense' THEN date END) AS d FROM transactions WHERE date LIKE ?", like,
+  );
+  const big = db.getFirstSync<{ name: string; note: string; paise: number; date: string }>(
+    `SELECT ${FULL_NAME} AS name, t.note, t.amount_paise AS paise, t.date
+       FROM transactions t JOIN categories c ON c.id = t.category_id ${PARENT_JOIN}
+      WHERE t.kind = 'expense' AND t.date LIKE ? ORDER BY t.amount_paise DESC, t.id LIMIT 1`,
+    like,
+  );
+  const last = `${month}-${String(new Date(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0).getDate()).padStart(2, '0')}`;
+  return {
+    month,
+    incomePaise: sum.incomePaise,
+    expensePaise: sum.expensePaise,
+    cats: expenseByCategory(month),
+    entryCount: n?.n ?? 0,
+    spendDays: n?.d ?? 0,
+    biggest: big ?? null,
+    emiPaidPaise: debtReport(`${month}-01`, last).paidPaise,
+  };
+}
+
+export function hasEntriesIn(month: string): boolean {
+  return !!db.getFirstSync('SELECT 1 FROM transactions WHERE date LIKE ? LIMIT 1', `${month}%`);
+}

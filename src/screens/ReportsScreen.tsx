@@ -1,5 +1,5 @@
-import React, { useCallback, useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { ActivityIndicator, Alert, BackHandler, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import ProgressBar from '../components/ProgressBar';
@@ -24,6 +24,8 @@ import { PeriodKind, chartMonths, monthEnd, periodFor } from '../period';
 import { ReportView, buildReport, resolveCategoryId } from '../reportExport';
 import { shareReportCsv, shareReportPdf } from '../reportShare';
 import { colorFor, colors, radius, tint } from '../theme';
+import SummaryScreen from './SummaryScreen';
+import { previousMonth } from '../summary';
 
 type IconName = React.ComponentProps<typeof Ionicons>['name'];
 
@@ -57,6 +59,12 @@ export default function ReportsScreen({ onBack }: { onBack?: () => void }) {
 
   const period = useMemo(() => periodFor(periodKind, today, custom), [periodKind, today, custom]);
   const [busy, setBusy] = useState(false);
+  const [summary, setSummary] = useState(false);
+  useEffect(() => {
+    if (!summary) return;
+    const h = BackHandler.addEventListener('hardwareBackPress', () => { setSummary(false); return true; });
+    return () => h.remove();
+  }, [summary]);
 
   // The file holds exactly what is on screen: this period, this report, this category.
   const download = () => {
@@ -80,8 +88,19 @@ export default function ReportsScreen({ onBack }: { onBack?: () => void }) {
     ]);
   };
 
+  if (summary) {
+    // Early in a month the newest full month is the last one; later on, this month so far is shown first.
+    const first = Number(today.slice(8, 10)) <= 7 ? previousMonth(today.slice(0, 7)) : today.slice(0, 7);
+    return <SummaryScreen initialMonth={first} home={today.slice(0, 7)} onBack={() => setSummary(false)} />;
+  }
+
   const body = (
     <>
+      <Pressable style={styles.summaryBtn} onPress={() => setSummary(true)} accessibilityRole="button">
+        <Ionicons name="sparkles-outline" size={18} color={colors.accent} />
+        <Text style={styles.summaryBtnText}>Monthly summary card</Text>
+        <Ionicons name="chevron-forward" size={16} color={colors.muted} />
+      </Pressable>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
         {PERIODS.map(({ k, label }) => {
           const on = periodKind === k;
@@ -656,4 +675,6 @@ const styles = StyleSheet.create({
   detailBox: { backgroundColor: colors.bg, borderRadius: radius, padding: 12, gap: 4 },
   detailTitle: { fontSize: 13, fontWeight: '700', color: colors.text },
   detailVal: { fontSize: 15, fontWeight: '700', color: colors.text },
+  summaryBtn: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: tint(colors.accent, 0.08), borderRadius: radius + 4, paddingHorizontal: 14, paddingVertical: 12 },
+  summaryBtnText: { flex: 1, color: colors.accent, fontWeight: '700', fontSize: 15 },
 });

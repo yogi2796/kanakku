@@ -19,6 +19,8 @@ import {
   expenseByCategory,
   forecastInput,
   getSetting,
+  hasEntriesIn,
+  setSetting,
   hasAnyTransaction,
   monthSummary,
   pendingRecurring,
@@ -28,6 +30,8 @@ import { currentMonth, monthLabel, rupees, todayIso } from '../format';
 import { addDays, billLook, dueText } from '../bills';
 import { Forecast, computeForecast } from '../forecast';
 import ForecastScreen, { ForecastCard } from './ForecastScreen';
+import SummaryScreen from './SummaryScreen';
+import { previousMonth } from '../summary';
 import { colors } from '../theme';
 
 export default function HomeScreen() {
@@ -42,6 +46,8 @@ export default function HomeScreen() {
   const [bills, setBills] = useState<Bill[]>([]);
   const [forecast, setForecast] = useState<Forecast | null>(null);
   const [showForecast, setShowForecast] = useState(false);
+  const [summaryMonth, setSummaryMonth] = useState<string | null>(null);
+  const [recapNudge, setRecapNudge] = useState(false);
   const [backupDue, setBackupDue] = useState(false);
   const [crash, setCrash] = useState<LastCrash | null>(() => getLastCrash());
 
@@ -55,6 +61,9 @@ export default function HomeScreen() {
       setDebtMonths(unpaidDebtMonths(currentMonth()));
       setBills(billsDueBy(addDays(todayIso(), 7)));
       setForecast(computeForecast(forecastInput(todayIso())));
+      // In the first week of a month, offer last month's summary once (until opened or dismissed).
+      const lastMonth = previousMonth(currentMonth());
+      setRecapNudge(Number(todayIso().slice(8, 10)) <= 7 && getSetting('summary_seen') !== lastMonth && hasEntriesIn(lastMonth));
       const last = getSetting('last_backup');
       const ageDays = last ? (Date.now() - Date.parse(last)) / 86_400_000 : Infinity;
       // Without an automatic backup folder the data has no copy at all, so remind after a week instead of a month.
@@ -64,10 +73,16 @@ export default function HomeScreen() {
 
   // The Android back button closes the forecast first.
   useEffect(() => {
-    if (!showForecast) return;
-    const h = BackHandler.addEventListener('hardwareBackPress', () => { setShowForecast(false); return true; });
+    if (!showForecast && summaryMonth === null) return;
+    const h = BackHandler.addEventListener('hardwareBackPress', () => { setShowForecast(false); setSummaryMonth(null); return true; });
     return () => h.remove();
-  }, [showForecast]);
+  }, [showForecast, summaryMonth]);
+
+  const openSummary = (m: string) => {
+    setSetting('summary_seen', previousMonth(currentMonth()));
+    setRecapNudge(false);
+    setSummaryMonth(m);
+  };
 
   const isNow = month === nowMonth;
   const left = sum.incomePaise - sum.expensePaise;
@@ -80,6 +95,10 @@ export default function HomeScreen() {
   const spentPct = sum.incomePaise > 0 ? Math.round((sum.expensePaise / sum.incomePaise) * 100) : null;
   const overspent = left < 0;
 
+
+  if (summaryMonth !== null) {
+    return <SummaryScreen initialMonth={summaryMonth} home={nowMonth} onBack={() => setSummaryMonth(null)} />;
+  }
 
   if (showForecast && forecast) {
     return (
@@ -132,6 +151,27 @@ export default function HomeScreen() {
             </View>
           </View>
         </View>
+
+        {isNow && recapNudge ? (
+          <Pressable onPress={() => openSummary(previousMonth(nowMonth))} accessibilityRole="button">
+            <Panel accent={colors.accent}>
+              <View style={shared.listRow}>
+                <IconBubble name="sparkles-outline" color={colors.accent} />
+                <View style={styles.flex}>
+                  <Text style={shared.rowName}>Your {monthLabel(previousMonth(nowMonth)).split(' ')[0]} summary is ready</Text>
+                  <Text style={shared.rowSub}>See how the month went, and share it as a picture.</Text>
+                </View>
+                <Pressable
+                  hitSlop={10}
+                  onPress={() => { setSetting('summary_seen', previousMonth(nowMonth)); setRecapNudge(false); }}
+                  accessibilityLabel="Dismiss"
+                >
+                  <Ionicons name="close" size={18} color={colors.muted} />
+                </Pressable>
+              </View>
+            </Panel>
+          </Pressable>
+        ) : null}
 
         {isNow && forecast ? <ForecastCard f={forecast} today={todayIso()} onPress={() => setShowForecast(true)} /> : null}
 

@@ -974,3 +974,23 @@ describe('lent money', () => {
     expect(lent).toEqual([{ date: '2026-12-20', label: 'Ravi (lent)', amountPaise: rs(4000), dir: 'in', source: 'lent', mainCategoryId: null }]);
   });
 });
+
+describe('month facts for the summary', () => {
+  const add = (db: Db, kind: 'income' | 'expense', cat: string, rupeesAmt: number, date: string, note = '') =>
+    db.addTransaction({ kind, amountPaise: rs(rupeesAmt), categoryId: catId(db, kind, cat), accountId: accId(db, 'Bank'), date, note });
+
+  it('totals the month, counts spending days and finds the biggest expense', async () => {
+    const db = await emptyDb();
+    add(db, 'income', 'Salary', 40000, '2026-11-01');
+    add(db, 'expense', 'Food', 300, '2026-11-02');
+    add(db, 'expense', 'Food', 200, '2026-11-02');
+    add(db, 'expense', 'Rent', 9000, '2026-11-05', 'November rent');
+    add(db, 'expense', 'Food', 999, '2026-12-01'); // another month
+    const f = db.monthFacts('2026-11');
+    expect([f.incomePaise, f.expensePaise, f.entryCount, f.spendDays]).toEqual([rs(40000), rs(9500), 4, 2]);
+    expect(f.biggest).toEqual({ name: 'Rent', note: 'November rent', paise: rs(9000), date: '2026-11-05' });
+    expect(f.cats.map((c) => c.name)).toEqual(['Rent', 'Food']);
+    expect(db.hasEntriesIn('2026-11')).toBe(true);
+    expect(db.hasEntriesIn('2026-10')).toBe(false);
+  });
+});
