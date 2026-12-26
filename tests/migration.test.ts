@@ -127,6 +127,13 @@ describe('upgrading the database that is already on the phone', () => {
     expect(typeof db.payBill(id as number, 19900, '2027-01-10', null)).toBe('number');
   });
 
+  it('adds the lent-money tables, empty, to an old database (v8)', async () => {
+    const db = await upgradedDb(OLD_SCHEMA_SQL);
+    expect(db.listLent()).toEqual([]);
+    const id = db.addLent({ person: 'Ravi', phone: '', amountPaise: 50000, date: '2026-12-01', dueDate: null, accountId: null, note: '' });
+    expect(typeof id).toBe('number');
+  });
+
   it('leaves the data completely unchanged when the upgrade fails part-way', async () => {
     // A damaged recurring table (no note column) makes one upgrade step fail after earlier steps succeeded.
     const damaged = OLD_SCHEMA_SQL.replace("note TEXT NOT NULL DEFAULT '', start_month", 'start_month').replace(

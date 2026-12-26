@@ -73,7 +73,7 @@ function addSubCategories(): void {
 }
 
 // Bump this whenever the tables change. A database with a lower number gets a safety copy, then the upgrade.
-export const SCHEMA_VERSION = 7;
+export const SCHEMA_VERSION = 8;
 
 export function schemaVersion(): number {
   return db.getFirstSync<{ user_version: number }>('PRAGMA user_version')?.user_version ?? 0;
@@ -208,6 +208,24 @@ function applySchema(): void {
       account_id INTEGER REFERENCES accounts(id),
       remind_days INTEGER NOT NULL DEFAULT 2,
       active INTEGER NOT NULL DEFAULT 1,
+      note TEXT NOT NULL DEFAULT ''
+    );
+    CREATE TABLE IF NOT EXISTS lent (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      person TEXT NOT NULL,
+      phone TEXT NOT NULL DEFAULT '',
+      amount_paise INTEGER NOT NULL CHECK (amount_paise > 0),
+      date TEXT NOT NULL,
+      due_date TEXT,
+      account_id INTEGER REFERENCES accounts(id),
+      note TEXT NOT NULL DEFAULT ''
+    );
+    CREATE TABLE IF NOT EXISTS lent_repayments (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      lent_id INTEGER NOT NULL REFERENCES lent(id) ON DELETE CASCADE,
+      amount_paise INTEGER NOT NULL CHECK (amount_paise > 0),
+      date TEXT NOT NULL,
+      account_id INTEGER REFERENCES accounts(id),
       note TEXT NOT NULL DEFAULT ''
     );
     CREATE TABLE IF NOT EXISTS bill_payments (
@@ -450,7 +468,10 @@ export function accountUseCount(id: number): number {
   const r = db.getFirstSync<{ n: number }>('SELECT COUNT(*) AS n FROM recurring WHERE account_id = ?', id)?.n ?? 0;
   const x = db.getFirstSync<{ n: number }>('SELECT COUNT(*) AS n FROM transfers WHERE from_account = ? OR to_account = ?', id, id)?.n ?? 0;
   const b = db.getFirstSync<{ n: number }>('SELECT COUNT(*) AS n FROM bills WHERE account_id = ?', id)?.n ?? 0;
-  return t + r + x + b;
+  const l = db.getFirstSync<{ n: number }>(
+    'SELECT (SELECT COUNT(*) FROM lent WHERE account_id = ?) + (SELECT COUNT(*) FROM lent_repayments WHERE account_id = ?) AS n', id, id,
+  )?.n ?? 0;
+  return t + r + x + b + l;
 }
 
 export interface Recurring {
@@ -982,10 +1003,10 @@ export function savingsReport(from: string, to: string): SavingsReport {
 // ---------- Backup and restore ----------
 const BACKUP_TABLES = [
   'accounts', 'categories', 'transactions', 'debts', 'debt_payments',
-  'recurring', 'recurring_log', 'budgets', 'goals', 'transfers', 'goal_moves', 'bills', 'bill_payments',
+  'recurring', 'recurring_log', 'budgets', 'goals', 'transfers', 'goal_moves', 'bills', 'bill_payments', 'lent', 'lent_repayments',
 ];
 // Tables added after the first release: an older backup may not have them.
-const OPTIONAL_TABLES = ['transfers', 'goal_moves', 'bills', 'bill_payments'];
+const OPTIONAL_TABLES = ['transfers', 'goal_moves', 'bills', 'bill_payments', 'lent', 'lent_repayments'];
 
 export function exportAll(): string {
   const tables: Record<string, unknown[]> = {};
@@ -1180,7 +1201,9 @@ export function listAccountBalances(): AccountBalance[] {
             a.opening_paise
             + COALESCE((SELECT SUM(CASE WHEN t.kind = 'income' THEN t.amount_paise ELSE -t.amount_paise END) FROM transactions t WHERE t.account_id = a.id), 0)
             - COALESCE((SELECT SUM(x.amount_paise) FROM transfers x WHERE x.from_account = a.id), 0)
-            + COALESCE((SELECT SUM(x.amount_paise) FROM transfers x WHERE x.to_account = a.id), 0) AS balancePaise
+            + COALESCE((SELECT SUM(x.amount_paise) FROM transfers x WHERE x.to_account = a.id), 0)
+            - COALESCE((SELECT SUM(l.amount_paise) FROM lent l WHERE l.account_id = a.id), 0)
+            + COALESCE((SELECT SUM(r.amount_paise) FROM lent_repayments r WHERE r.account_id = a.id), 0) AS balancePaise
        FROM accounts a ORDER BY a.id`,
   );
 }
@@ -1255,7 +1278,7 @@ export function pendingRecurring(month: string): PendingRecurring[] {
 
 // ---------- Undo: take a copy of what a delete removes, put it back with the same ids ----------
 export type Snapshot = { table: string; rows: Record<string, unknown>[] }[];
-export type SnapshotKind = 'bill' | 'debt' | 'payment' | 'recurring' | 'goal' | 'category' | 'account' | 'transfer' | 'transaction';
+export type SnapshotKind = 'lent' | 'repayment' | 'bill' | 'debt' | 'payment' | 'recurring' | 'goal' | 'category' | 'account' | 'transfer' | 'transaction';
 
 function rowsOf(table: string, where: string, ...args: (string | number)[]): Record<string, unknown>[] {
   return db.getAllSync<Record<string, unknown>>(`SELECT * FROM ${table} WHERE ${where}`, ...args);
@@ -1264,6 +1287,10 @@ function rowsOf(table: string, where: string, ...args: (string | number)[]): Rec
 // Call this BEFORE deleting. Parent rows come first so they are restored first.
 export function takeSnapshot(kind: SnapshotKind, id: number): Snapshot {
   switch (kind) {
+    case 'lent':
+      return [{ table: 'lent', rows: rowsOf('lent', 'id = ?', id) }, { table: 'lent_repayments', rows: rowsOf('lent_repayments', 'lent_id = ?', id) }];
+    case 'repayment':
+      return [{ table: 'lent_repayments', rows: rowsOf('lent_repayments', 'id = ?', id) }];
     case 'bill':
       return [{ table: 'bills', rows: rowsOf('bills', 'id = ?', id) }, { table: 'bill_payments', rows: rowsOf('bill_payments', 'bill_id = ?', id) }];
     case 'debt': {
@@ -1577,9 +1604,117 @@ export function forecastInput(today: string): ForecastInput {
     }
   }
 
+  // money lent out that is due back between today and the month end
+  for (const l of listLent()) {
+    if (l.outstandingPaise > 0 && l.dueDate && l.dueDate >= today && l.dueDate <= monthEnd) {
+      items.push({ date: l.dueDate, label: `${l.person} (lent)`, amountPaise: l.outstandingPaise, dir: 'in', source: 'lent', mainCategoryId: null });
+    }
+  }
+
   const budgets = budgetRows(month)
     .filter((b) => b.limitPaise !== null)
     .map((b) => ({ mainCategoryId: b.categoryId, name: b.name, limitPaise: b.limitPaise as number, spentPaise: b.spentPaise }));
 
   return { today, monthEnd, startPaise, basis: hasOpening ? 'accounts' : 'month', items, budgets };
+}
+
+// ---------- Lent money: what others owe you ----------
+// Lending is not spending: it lowers the account it came from (when one is picked) and repayments raise the
+// account they go into, through listAccountBalances. Entries and reports are not touched.
+export interface Lent {
+  id: number;
+  person: string;
+  phone: string;
+  amountPaise: number;
+  date: string;
+  dueDate: string | null;
+  accountId: number | null;
+  accountName: string | null;
+  note: string;
+  repaidPaise: number;
+  outstandingPaise: number;
+  lastRepaid: string | null;
+}
+export interface LentInput { person: string; phone: string; amountPaise: number; date: string; dueDate: string | null; accountId: number | null; note: string }
+export interface Repayment { id: number; amountPaise: number; date: string; accountId: number | null; accountName: string | null; note: string }
+
+export function listLent(): Lent[] {
+  return db
+    .getAllSync<Omit<Lent, 'outstandingPaise'>>(
+      `SELECT l.id, l.person, l.phone, l.amount_paise AS amountPaise, l.date, l.due_date AS dueDate, l.account_id AS accountId,
+              a.name AS accountName, l.note,
+              COALESCE((SELECT SUM(r.amount_paise) FROM lent_repayments r WHERE r.lent_id = l.id), 0) AS repaidPaise,
+              (SELECT MAX(r.date) FROM lent_repayments r WHERE r.lent_id = l.id) AS lastRepaid
+         FROM lent l LEFT JOIN accounts a ON a.id = l.account_id
+        ORDER BY l.date DESC, l.id DESC`,
+    )
+    .map((l) => ({ ...l, outstandingPaise: Math.max(0, l.amountPaise - l.repaidPaise) }));
+}
+
+export function listRepayments(lentId: number): Repayment[] {
+  return db.getAllSync<Repayment>(
+    `SELECT r.id, r.amount_paise AS amountPaise, r.date, r.account_id AS accountId, a.name AS accountName, r.note
+       FROM lent_repayments r LEFT JOIN accounts a ON a.id = r.account_id WHERE r.lent_id = ? ORDER BY r.date DESC, r.id DESC`,
+    lentId,
+  );
+}
+
+// People you have lent to before, most recent first, for quick picking (with their saved phone number).
+export function lentPeople(): { person: string; phone: string }[] {
+  return db.getAllSync<{ person: string; phone: string }>(
+    `SELECT person, (SELECT phone FROM lent l2 WHERE l2.person = l.person AND l2.phone <> '' ORDER BY l2.id DESC LIMIT 1) AS phone
+       FROM lent l GROUP BY person COLLATE NOCASE ORDER BY MAX(id) DESC LIMIT 12`,
+  ).map((p) => ({ person: p.person, phone: p.phone ?? '' }));
+}
+
+function checkLent(l: LentInput): string | null {
+  if (!l.person.trim()) return 'Enter who you lent it to.';
+  if (l.amountPaise <= 0) return 'Enter the amount.';
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(l.date)) return 'Pick the date you lent it.';
+  if (l.dueDate && l.dueDate < l.date) return 'The date it is due back is before the date you lent it.';
+  return null;
+}
+
+export function addLent(l: LentInput): number | string {
+  const err = checkLent(l);
+  if (err) return err;
+  return db.runSync(
+    'INSERT INTO lent (person, phone, amount_paise, date, due_date, account_id, note) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    l.person.trim(), l.phone.trim(), l.amountPaise, l.date, l.dueDate, l.accountId, l.note.trim(),
+  ).lastInsertRowId;
+}
+
+export function updateLent(id: number, l: LentInput): string | null {
+  const err = checkLent(l);
+  if (err) return err;
+  const repaid = db.getFirstSync<{ s: number | null }>('SELECT SUM(amount_paise) AS s FROM lent_repayments WHERE lent_id = ?', id)?.s ?? 0;
+  if (l.amountPaise < repaid) return `More than that has already been paid back (${(repaid / 100).toLocaleString('en-IN')}).`;
+  db.runSync(
+    'UPDATE lent SET person = ?, phone = ?, amount_paise = ?, date = ?, due_date = ?, account_id = ?, note = ? WHERE id = ?',
+    l.person.trim(), l.phone.trim(), l.amountPaise, l.date, l.dueDate, l.accountId, l.note.trim(), id,
+  );
+  return null;
+}
+
+export function deleteLent(id: number): void {
+  db.withTransactionSync(() => {
+    db.runSync('DELETE FROM lent_repayments WHERE lent_id = ?', id);
+    db.runSync('DELETE FROM lent WHERE id = ?', id);
+  });
+}
+
+// Records money paid back. More than is still owed is refused.
+export function addRepayment(lentId: number, amountPaise: number, date: string, accountId: number | null, note = ''): number | string {
+  if (amountPaise <= 0) return 'Enter the amount paid back.';
+  const l = listLent().find((x) => x.id === lentId);
+  if (!l) return 'Not found.';
+  if (amountPaise > l.outstandingPaise) return `Only ${(l.outstandingPaise / 100).toLocaleString('en-IN')} is still owed.`;
+  return db.runSync(
+    'INSERT INTO lent_repayments (lent_id, amount_paise, date, account_id, note) VALUES (?, ?, ?, ?, ?)',
+    lentId, amountPaise, date, accountId, note.trim(),
+  ).lastInsertRowId;
+}
+
+export function deleteRepayment(id: number): void {
+  db.runSync('DELETE FROM lent_repayments WHERE id = ?', id);
 }

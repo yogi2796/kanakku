@@ -1,7 +1,7 @@
 // The cash-flow forecast for the rest of the month: money now, plus income still coming, minus what is already
 // scheduled to go out (bills, EMIs, recurring payments) and what the budgets still allow. No database here.
 
-export type FlowSource = 'recurring' | 'bill' | 'debt';
+export type FlowSource = 'recurring' | 'bill' | 'debt' | 'lent';
 
 export interface FlowItem {
   date: string; // YYYY-MM-DD, today or later (overdue items are moved to today)

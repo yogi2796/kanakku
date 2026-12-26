@@ -7,6 +7,9 @@ import {
   DebtPayment,
   deleteDebt,
   deletePayment,
+  getSetting,
+  listLent,
+  setSetting,
   listDebtPayments,
   listDebts,
   recalcInterest,
@@ -25,6 +28,7 @@ import ProgressBar from '../components/ProgressBar';
 import { success, tick } from '../haptics';
 import { colors, radius, tint } from '../theme';
 import { DebtForm, PaymentForm, ScheduleForm } from './DebtForms';
+import LentScreen from './LentScreen';
 import { DEBT_TYPES, debtType, isCard, ordinal } from '../debtTypes';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -48,6 +52,11 @@ export default function DebtsScreen() {
   const [view, setView] = useState<View_>({ t: 'list' });
   const [payments, setPayments] = useState<DebtPayment[]>([]);
   const [filter, setFilter] = useState<string>('all');
+  const [tab, setTabState] = useState<'owe' | 'lent'>(() => (getSetting('debts_tab') === 'lent' ? 'lent' : 'owe'));
+  const setTab = (t: 'owe' | 'lent') => {
+    setTabState(t);
+    setSetting('debts_tab', t);
+  };
 
   const detailId = view.t === 'detail' ? view.id : view.t === 'payForm' || view.t === 'schedule' ? view.debtId : null;
 
@@ -295,12 +304,27 @@ export default function DebtsScreen() {
     );
   };
 
+  const owedToMe = tab === 'lent' ? 0 : listLent().reduce((s2, l) => s2 + l.outstandingPaise, 0);
+  const switcher = (
+    <View style={styles.tabs}>
+      {(['owe', 'lent'] as const).map((t) => (
+        <Pressable key={t} style={[styles.tabBtn, tab === t && styles.tabOn]} onPress={() => setTab(t)} accessibilityRole="tab" accessibilityState={{ selected: tab === t }}>
+          <Ionicons name={t === 'owe' ? 'arrow-up-circle-outline' : 'arrow-down-circle-outline'} size={17} color={tab === t ? colors.text : colors.muted} />
+          <Text style={[styles.tabText, tab === t && styles.tabTextOn]}>{t === 'owe' ? 'I owe' : 'Owed to me'}</Text>
+          {t === 'lent' && owedToMe > 0 ? <View style={styles.tabDot} /> : null}
+        </Pressable>
+      ))}
+    </View>
+  );
+  if (tab === 'lent') return <LentScreen switcher={switcher} />;
+
   const overall = totalPlanned ? Math.min(100, Math.round((totalPaid / totalPlanned) * 100)) : 0;
   const active = debts.filter((d) => !(d.plannedPaise > 0 && d.paidPaise >= d.plannedPaise)).length;
   const shownGroups = filter === 'all' ? groups : groups.filter((g) => g.t.key === filter);
 
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
+      {switcher}
       <View style={shared.hero}>
         <Text style={shared.heroLabel}>Still to pay (plan)</Text>
         <Text style={shared.heroAmount} numberOfLines={1} adjustsFontSizeToFit>{rupees(totalPlanned - totalPaid)}</Text>
@@ -414,5 +438,11 @@ const styles = StyleSheet.create({
   filterCount: { fontSize: 12, fontWeight: '700', color: colors.muted },
   onColor: { color: '#ffffff' },
   group: { gap: 10 },
+  tabs: { flexDirection: 'row', backgroundColor: colors.line, borderRadius: radius + 4, padding: 4 },
+  tabBtn: { flex: 1, flexDirection: 'row', gap: 6, alignItems: 'center', justifyContent: 'center', paddingVertical: 10, borderRadius: radius },
+  tabOn: { backgroundColor: colors.card, elevation: 1 },
+  tabText: { fontSize: 14, fontWeight: '600', color: colors.muted },
+  tabTextOn: { color: colors.text },
+  tabDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: colors.income },
   hint: { textAlign: 'center', color: colors.muted, fontSize: 12, marginTop: 4, lineHeight: 18 },
 });

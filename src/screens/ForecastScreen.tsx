@@ -13,6 +13,7 @@ const SOURCE: Record<FlowItem['source'], { icon: IconName; word: string }> = {
   recurring: { icon: 'repeat', word: 'Recurring' },
   bill: { icon: 'receipt-outline', word: 'Bill' },
   debt: { icon: 'trending-down', word: 'EMI / debt' },
+  lent: { icon: 'hand-left-outline', word: 'Lent money due back' },
 };
 const dm = (iso: string) => `${Number(iso.slice(8, 10))} ${monthShort(iso)}`;
 
@@ -48,7 +49,7 @@ export default function ForecastScreen({ f, today, onBack, onSetBalances }: { f:
   const short = f.freePaise < 0;
   const rows: { label: string; sub: string; paise: number; sign: 1 | -1; icon: IconName; color: string }[] = [
     { label: 'Money now', sub: f.basis === 'accounts' ? 'All account balances' : "This month's income less spending", paise: f.startPaise, sign: 1, icon: 'wallet-outline', color: colors.accent },
-    { label: 'Income still coming', sub: 'Recurring income due later this month', paise: f.incomeLeftPaise, sign: 1, icon: 'arrow-down', color: colors.income },
+    { label: 'Income still coming', sub: 'Recurring income, and lent money due back', paise: f.incomeLeftPaise, sign: 1, icon: 'arrow-down', color: colors.income },
     { label: 'Bills and subscriptions', sub: 'Due before the month ends', paise: f.billsPaise, sign: -1, icon: 'receipt-outline', color: colors.expense },
     { label: 'EMIs and card bills', sub: 'Unpaid debt payments, overdue included', paise: f.debtsPaise, sign: -1, icon: 'trending-down', color: colors.expense },
     { label: 'Recurring payments', sub: 'Rent and other items still to be added', paise: f.recurringOutPaise, sign: -1, icon: 'repeat', color: colors.expense },

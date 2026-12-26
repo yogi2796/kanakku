@@ -908,3 +908,69 @@ describe('forecast data', () => {
     expect([f.basis, f.startPaise]).toEqual(['accounts', rs(29500)]);
   });
 });
+
+describe('lent money', () => {
+  const base = { phone: '', dueDate: null, accountId: null, note: '' };
+
+  it('tracks what is owed through part repayments, and refuses paying back more than is owed', async () => {
+    const db = await emptyDb();
+    const id = db.addLent({ ...base, person: 'Ravi', amountPaise: rs(5000), date: '2026-12-03', dueDate: '2026-12-20' }) as number;
+    expect(db.addRepayment(id, rs(2000), '2026-12-10', null)).toEqual(expect.any(Number));
+    let l = db.listLent()[0];
+    expect([l.repaidPaise, l.outstandingPaise, l.lastRepaid]).toEqual([rs(2000), rs(3000), '2026-12-10']);
+    expect(db.addRepayment(id, rs(3500), '2026-12-12', null)).toBe('Only 3,000 is still owed.');
+    db.addRepayment(id, rs(3000), '2026-12-15', null);
+    l = db.listLent()[0];
+    expect(l.outstandingPaise).toBe(0);
+    expect(db.listRepayments(id).map((r) => r.amountPaise)).toEqual([rs(3000), rs(2000)]);
+    expect(db.updateLent(id, { ...base, person: 'Ravi', amountPaise: rs(4000), date: '2026-12-03' })).toBe('More than that has already been paid back (5,000).');
+  });
+
+  it('checks the input', async () => {
+    const db = await emptyDb();
+    expect(db.addLent({ ...base, person: ' ', amountPaise: rs(1), date: '2026-12-01' })).toBe('Enter who you lent it to.');
+    expect(db.addLent({ ...base, person: 'A', amountPaise: 0, date: '2026-12-01' })).toBe('Enter the amount.');
+    expect(db.addLent({ ...base, person: 'A', amountPaise: rs(1), date: '2026-12-10', dueDate: '2026-12-01' })).toBe('The date it is due back is before the date you lent it.');
+  });
+
+  it('moves account balances without touching entries, and blocks deleting a linked account', async () => {
+    const db = await emptyDb();
+    const cash = accId(db, 'Cash');
+    db.setOpeningBalance(cash, rs(10000));
+    const id = db.addLent({ ...base, person: 'Anu', amountPaise: rs(4000), date: '2026-12-01', accountId: cash }) as number;
+    const bal = () => db.listAccountBalances().find((a) => a.id === cash)!.balancePaise;
+    expect(bal()).toBe(rs(6000));
+    db.addRepayment(id, rs(1500), '2026-12-05', cash);
+    expect(bal()).toBe(rs(7500));
+    expect(db.listTransactions()).toHaveLength(0);
+    expect(db.accountUseCount(cash)).toBe(2);
+  });
+
+  it('remembers people and their phone numbers, deletes with undo, and is in backups', async () => {
+    const db = await emptyDb();
+    db.addLent({ ...base, person: 'Ravi', phone: '98765 43210', amountPaise: rs(100), date: '2026-12-01' });
+    const id = db.addLent({ ...base, person: 'Ravi', amountPaise: rs(200), date: '2026-12-02' }) as number;
+    db.addLent({ ...base, person: 'Anu', amountPaise: rs(300), date: '2026-12-03' });
+    expect(db.lentPeople()).toEqual([{ person: 'Anu', phone: '' }, { person: 'Ravi', phone: '98765 43210' }]);
+    db.addRepayment(id, rs(50), '2026-12-04', null);
+    const snap = db.takeSnapshot('lent', id);
+    db.deleteLent(id);
+    expect(db.listLent()).toHaveLength(2);
+    db.restoreSnapshot(snap);
+    expect(db.listRepayments(id)).toHaveLength(1);
+    const json = db.exportAll();
+    db.deleteLent(id);
+    expect(db.importAll(json)).toBeNull();
+    expect(db.listLent()).toHaveLength(3);
+  });
+
+  it('counts money due back this month as income in the forecast', async () => {
+    const db = await emptyDb();
+    const id = db.addLent({ ...base, person: 'Ravi', amountPaise: rs(5000), date: '2026-12-01', dueDate: '2026-12-20' }) as number;
+    db.addRepayment(id, rs(1000), '2026-12-05', null);
+    db.addLent({ ...base, person: 'Later', amountPaise: rs(900), date: '2026-12-01', dueDate: '2027-01-05' });
+    db.addLent({ ...base, person: 'Late', amountPaise: rs(700), date: '2026-11-01', dueDate: '2026-12-02' }); // overdue: not relied on
+    const lent = db.forecastInput('2026-12-10').items.filter((i) => i.source === 'lent');
+    expect(lent).toEqual([{ date: '2026-12-20', label: 'Ravi (lent)', amountPaise: rs(4000), dir: 'in', source: 'lent', mainCategoryId: null }]);
+  });
+});
