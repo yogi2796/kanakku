@@ -1,7 +1,7 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
-import { DarkTheme, DefaultTheme, NavigationContainer } from '@react-navigation/native';
+import { DarkTheme, DefaultTheme, NavigationContainer, createNavigationContainerRef } from '@react-navigation/native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { Ionicons } from '@expo/vector-icons';
 import { Pressable } from 'react-native';
@@ -27,6 +27,7 @@ import LockScreen from './src/screens/LockScreen';
 import { hasPin } from './src/pin';
 import { configureNotifications, refreshRemindersOnStart } from './src/reminders';
 import { colors, isDark } from './src/theme';
+import { onShare, takeSharedText } from './modules/kanakku-share';
 
 const base = isDark ? DarkTheme : DefaultTheme;
 const navTheme = {
@@ -39,6 +40,7 @@ installCrashLogger();
 const RELOCK_AFTER_MS = 30_000;
 
 const Tab = createBottomTabNavigator();
+const navRef = createNavigationContainerRef();
 
 type IconName = React.ComponentProps<typeof Ionicons>['name'];
 const icon = (name: IconName) => ({ color, size }: { color: string; size: number }) => (
@@ -65,6 +67,19 @@ export default function App() {
   const [locked, setLocked] = useState(start.locked);
   const [welcome, setWelcome] = useState(start.welcome);
   const leftAt = useRef<number | null>(null);
+  // Text shared to the app from another app's Share menu (a bank SMS from Messages). It waits here until the app is unlocked.
+  // The tabs exist only after unlocking, so delivery is tried on a share and again each time the navigator becomes ready.
+  const shared = useRef<string | null>(null);
+  const lockedNow = useRef(start.locked);
+  const deliverShared = useCallback(() => {
+    shared.current = takeSharedText() ?? shared.current;
+    // A share can arrive just before the app locks again: keep it until after unlocking.
+    const aboutToLock = leftAt.current !== null && Date.now() - leftAt.current > RELOCK_AFTER_MS && hasPin();
+    if (!shared.current || lockedNow.current || aboutToLock || !navRef.isReady()) return;
+    navRef.navigate(...(['Add', { smsText: shared.current, smsAt: Date.now() }] as never as [never]));
+    shared.current = null;
+  }, []);
+  useEffect(() => onShare(deliverShared), [deliverShared]);
 
   // Lock again when the app has been in the background for a while.
   useEffect(() => {
@@ -76,7 +91,10 @@ export default function App() {
       else if (state === 'active' && leftAt.current !== null) {
         writeAutoBackup(); // the first open of a new day makes the day's backup
         void backupToDrive();
-        if (Date.now() - leftAt.current > RELOCK_AFTER_MS && hasPin()) setLocked(true);
+        if (Date.now() - leftAt.current > RELOCK_AFTER_MS && hasPin()) {
+          lockedNow.current = true;
+          setLocked(true);
+        }
         leftAt.current = null;
       }
     });
@@ -93,12 +111,12 @@ export default function App() {
     );
   }
   if (welcome) return <WelcomeScreen onDone={() => setWelcome(false)} />;
-  if (locked) return <LockScreen onUnlock={() => setLocked(false)} />;
+  if (locked) return <LockScreen onUnlock={() => { lockedNow.current = false; setLocked(false); }} />;
 
   return (
     <ErrorBoundary>
     <SafeAreaProvider>
-      <NavigationContainer theme={navTheme}>
+      <NavigationContainer ref={navRef} theme={navTheme} onReady={deliverShared}>
         <Tab.Navigator
           backBehavior="history"
           screenOptions={{

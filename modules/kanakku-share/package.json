@@ -1,0 +1,7 @@
+{
+  "name": "kanakku-share",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Receives text shared to Kanakku from other apps (Android share menu).",
+  "main": "index.ts"
+}

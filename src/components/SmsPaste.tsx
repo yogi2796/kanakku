@@ -1,12 +1,12 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { SmsEntry, parseBankSms } from '../sms';
 import { colors, radius, tint } from '../theme';
 
 // A box to paste a bank SMS into. The message is read only to fill the form below; it is not saved.
-export default function SmsPaste({ onFill, onClose }: { onFill: (e: SmsEntry, text: string) => string; onClose: () => void }) {
-  const [text, setText] = useState('');
+export default function SmsPaste({ initialText, onFill, onClose }: { initialText?: string; onFill: (e: SmsEntry, text: string) => string; onClose: () => void }) {
+  const [text, setText] = useState(initialText ?? '');
   const [result, setResult] = useState<{ ok: boolean; msg: string } | null>(null);
 
   const read = (t: string) => {
@@ -17,6 +17,14 @@ export default function SmsPaste({ onFill, onClose }: { onFill: (e: SmsEntry, te
     }
     setResult({ ok: true, msg: onFill(e, t) });
   };
+
+  // Text shared from the Messages app is read once, as soon as the box opens (the parent gives it a new key per share).
+  useEffect(() => {
+    if (!initialText) return;
+    const t = setTimeout(() => read(initialText), 0);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const change = (t: string) => {
     setText(t);
@@ -33,7 +41,7 @@ export default function SmsPaste({ onFill, onClose }: { onFill: (e: SmsEntry, te
           <Ionicons name="close" size={20} color={colors.muted} />
         </Pressable>
       </View>
-      <Text style={styles.sub}>Copy the message in your SMS app, then long-press the box below and tap Paste. Only the text you paste is read, and it is not stored.</Text>
+      <Text style={styles.sub}>In your SMS app, long-press the message, tap Share and pick Kanakku. Or copy it, then long-press the box below and tap Paste. The message is only read, never stored.</Text>
       <TextInput
         style={styles.input}
         value={text}

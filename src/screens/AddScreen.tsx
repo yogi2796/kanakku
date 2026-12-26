@@ -58,6 +58,17 @@ export default function AddScreen() {
     if (wantFriends) navigation.setParams({ friends: undefined } as never);
   }, [wantFriends, navigation]);
 
+  // A bank SMS shared from the Messages app: navigate('Add', { smsText, smsAt }). smsAt makes each share new.
+  const shareParams = route.params as { smsText?: string; smsAt?: number } | undefined;
+  const [sharedSms, setSharedSms] = useState<{ text: string; at: number } | null>(null);
+  if (shareParams?.smsText && shareParams.smsAt && shareParams.smsAt !== sharedSms?.at) {
+    setSharedSms({ text: shareParams.smsText, at: shareParams.smsAt });
+    setSmsOpen(true);
+  }
+  useEffect(() => {
+    if (shareParams?.smsText) navigation.setParams({ smsText: undefined, smsAt: undefined } as never);
+  }, [shareParams?.smsText, navigation]);
+
   // Start on the category and account used last time, when they still exist.
   const load = useCallback((k: Kind) => {
     const cats = getCategories(k);
@@ -228,7 +239,7 @@ export default function AddScreen() {
       </View>
 
       {smsOpen ? (
-        <SmsPaste onFill={fillFromSms} onClose={() => setSmsOpen(false)} />
+        <SmsPaste key={sharedSms?.at ?? 0} initialText={sharedSms?.text} onFill={fillFromSms} onClose={() => setSmsOpen(false)} />
       ) : (
         <Pressable style={styles.smsBtn} onPress={() => setSmsOpen(true)} accessibilityRole="button">
           <Ionicons name="chatbox-ellipses-outline" size={18} color={colors.accent} />

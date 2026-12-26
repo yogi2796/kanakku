@@ -115,6 +115,7 @@ Do these in order on a build you have installed. Tick each one. Write down anyth
 - [ ] Add → Paste a bank SMS: paste a real debit SMS. Amount, note (shop name), date and category fill in; the green line says what was read. Save, paste the same SMS again: a warning says an entry of that amount on that day is already saved.
 - [ ] Paste a credit (salary) SMS: the form switches to Income. Paste a balance-only or OTP message: it says it could not find an amount.
 - [ ] Choose an account after an SMS fill and save. The next SMS from the same card number picks that account by itself.
+- [ ] Messages app: long-press a bank SMS → Share → Kanakku. Kanakku opens Add with the SMS read and the form filled. Try it with Kanakku closed, open in the background, and locked with a PIN (it fills after unlocking).
 
 ### I. If something breaks
 - The app shows **"Something went wrong"** with buttons: **Share a copy of my data** first, then try again.

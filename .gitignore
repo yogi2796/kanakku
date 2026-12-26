@@ -42,3 +42,6 @@ yarn-error.*
 
 # personal data, never commit or ship
 /private/
+
+# Build output of local native modules
+modules/*/android/build/
