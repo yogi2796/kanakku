@@ -1,13 +1,15 @@
 import * as Notifications from 'expo-notifications';
 import { AndroidImportance } from 'expo-notifications';
 import { Platform } from 'react-native';
-import { getSetting, setSetting, unpaidDebtMonths } from './db';
+import { getSetting, listBills, setSetting, unpaidDebtMonths } from './db';
+import { addDays } from './bills';
 import { currentMonth, rupees } from './format';
 
 const CHANNEL = 'reminders';
 const MAX_DEBT_MONTHS = 24;
+const MAX_BILL_ALERTS = 40;
 
-export type ReminderKey = 'daily' | 'debt' | 'backup';
+export type ReminderKey = 'daily' | 'debt' | 'backup' | 'bills';
 
 export function configureNotifications(): void {
   Notifications.setNotificationHandler({
@@ -31,7 +33,7 @@ export function isValidTime(v: string): boolean {
 }
 
 export function getReminderTime(key: ReminderKey): string {
-  return getSetting(`reminder_${key}_time`) ?? (key === 'daily' ? '21:00' : key === 'debt' ? '09:00' : '10:00');
+  return getSetting(`reminder_${key}_time`) ?? (key === 'daily' ? '21:00' : key === 'debt' || key === 'bills' ? '09:00' : '10:00');
 }
 
 export function getDebtDay(): number {
@@ -79,6 +81,35 @@ export async function syncReminders(): Promise<void> {
       }
     }
 
+    if (reminderOn('bills')) {
+      // One notification per day that has bills to remind about, `remindDays` before each due date.
+      const { hour, minute } = hm(getReminderTime('bills'));
+      const byDay = new Map<string, { name: string; amountPaise: number; due: string; variable: boolean }[]>();
+      for (const b of listBills()) {
+        if (!b.active || b.remindDays < 0) continue;
+        const day = addDays(b.nextDue, -b.remindDays);
+        const list = byDay.get(day) ?? [];
+        list.push({ name: b.name, amountPaise: b.amountPaise, due: b.nextDue, variable: b.variable });
+        byDay.set(day, list);
+      }
+      const now = Date.now();
+      const days = [...byDay.keys()].sort().slice(0, MAX_BILL_ALERTS);
+      for (const day of days) {
+        const [y, m, d] = day.split('-').map(Number);
+        const date = new Date(y, m - 1, d, hour, minute);
+        if (date.getTime() <= now) continue;
+        const items = byDay.get(day)!;
+        const when = (due: string) => (due === day ? 'today' : `on ${Number(due.slice(8, 10))}/${Number(due.slice(5, 7))}`);
+        await Notifications.scheduleNotificationAsync({
+          content: {
+            title: items.length === 1 ? `${items[0].name} is due ${when(items[0].due)}` : `${items.length} bills due soon`,
+            body: items.map((i) => `${i.name} ${i.variable ? 'about ' : ''}${rupees(i.amountPaise)}, due ${when(i.due)}`).join('. ') + '.',
+          },
+          trigger: { type: T.DATE, date, channelId: CHANNEL },
+        });
+      }
+    }
+
     if (reminderOn('backup')) {
       await Notifications.scheduleNotificationAsync({
         content: { title: 'Back up your data', body: 'Open Settings, then Backup and restore, and save a copy outside the phone.' },
@@ -92,7 +123,7 @@ export async function syncReminders(): Promise<void> {
 
 // Called when the app opens, so debt reminders follow the current unpaid payments.
 export async function refreshRemindersOnStart(): Promise<void> {
-  if (reminderOn('daily') || reminderOn('debt') || reminderOn('backup')) await syncReminders();
+  if (reminderOn('daily') || reminderOn('debt') || reminderOn('backup') || reminderOn('bills')) await syncReminders();
 }
 
 // Turns a reminder on or off. Returns an error message when permission is refused.

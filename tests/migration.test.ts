@@ -119,6 +119,14 @@ describe('upgrading the database that is already on the phone', () => {
     expect(db.schemaVersion()).toBe(db.SCHEMA_VERSION);
   });
 
+  it('adds the bills tables, empty, to an old database (v7)', async () => {
+    const db = await upgradedDb(OLD_SCHEMA_SQL);
+    expect(db.listBills()).toEqual([]);
+    const id = db.addBill({ name: 'Netflix', kind: 'subscription', amountPaise: 19900, variable: false, freq: 'monthly', nextDue: '2027-01-10', categoryId: null, accountId: null, remindDays: 2, note: '' });
+    expect(typeof id).toBe('number');
+    expect(typeof db.payBill(id as number, 19900, '2027-01-10', null)).toBe('number');
+  });
+
   it('leaves the data completely unchanged when the upgrade fails part-way', async () => {
     // A damaged recurring table (no note column) makes one upgrade step fail after earlier steps succeeded.
     const damaged = OLD_SCHEMA_SQL.replace("note TEXT NOT NULL DEFAULT '', start_month", 'start_month').replace(

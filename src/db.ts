@@ -1,4 +1,5 @@
 import * as SQLite from 'expo-sqlite';
+import { nextDueDate } from './bills';
 
 // Money is stored as whole paise (integer) so totals never drift.
 export type Kind = 'income' | 'expense';
@@ -71,7 +72,7 @@ function addSubCategories(): void {
 }
 
 // Bump this whenever the tables change. A database with a lower number gets a safety copy, then the upgrade.
-export const SCHEMA_VERSION = 6;
+export const SCHEMA_VERSION = 7;
 
 export function schemaVersion(): number {
   return db.getFirstSync<{ user_version: number }>('PRAGMA user_version')?.user_version ?? 0;
@@ -192,6 +193,30 @@ function applySchema(): void {
     CREATE TABLE IF NOT EXISTS settings (
       key TEXT PRIMARY KEY,
       value TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS bills (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL,
+      kind TEXT NOT NULL DEFAULT 'bill' CHECK (kind IN ('bill','subscription')),
+      amount_paise INTEGER NOT NULL CHECK (amount_paise >= 0),
+      variable INTEGER NOT NULL DEFAULT 0,
+      freq TEXT NOT NULL DEFAULT 'monthly',
+      next_due TEXT NOT NULL,
+      anchor_day INTEGER NOT NULL,
+      category_id INTEGER REFERENCES categories(id),
+      account_id INTEGER REFERENCES accounts(id),
+      remind_days INTEGER NOT NULL DEFAULT 2,
+      active INTEGER NOT NULL DEFAULT 1,
+      note TEXT NOT NULL DEFAULT ''
+    );
+    CREATE TABLE IF NOT EXISTS bill_payments (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      bill_id INTEGER NOT NULL REFERENCES bills(id) ON DELETE CASCADE,
+      due_date TEXT NOT NULL,
+      paid_on TEXT,
+      amount_paise INTEGER NOT NULL DEFAULT 0,
+      skipped INTEGER NOT NULL DEFAULT 0,
+      txn_id INTEGER
     );
   `);
   // Older installs: add the column that links a paid debt payment to its expense entry.
@@ -399,7 +424,8 @@ export function renameCategory(id: number, name: string): string | null {
 export function categoryUseCount(id: number): number {
   const t = db.getFirstSync<{ n: number }>('SELECT COUNT(*) AS n FROM transactions WHERE category_id = ?', id)?.n ?? 0;
   const r = db.getFirstSync<{ n: number }>('SELECT COUNT(*) AS n FROM recurring WHERE category_id = ?', id)?.n ?? 0;
-  return t + r;
+  const b = db.getFirstSync<{ n: number }>('SELECT COUNT(*) AS n FROM bills WHERE category_id = ?', id)?.n ?? 0;
+  return t + r + b;
 }
 
 export function deleteCategory(id: number): void {
@@ -422,7 +448,8 @@ export function accountUseCount(id: number): number {
   const t = db.getFirstSync<{ n: number }>('SELECT COUNT(*) AS n FROM transactions WHERE account_id = ?', id)?.n ?? 0;
   const r = db.getFirstSync<{ n: number }>('SELECT COUNT(*) AS n FROM recurring WHERE account_id = ?', id)?.n ?? 0;
   const x = db.getFirstSync<{ n: number }>('SELECT COUNT(*) AS n FROM transfers WHERE from_account = ? OR to_account = ?', id, id)?.n ?? 0;
-  return t + r + x;
+  const b = db.getFirstSync<{ n: number }>('SELECT COUNT(*) AS n FROM bills WHERE account_id = ?', id)?.n ?? 0;
+  return t + r + x + b;
 }
 
 export interface Recurring {
@@ -606,6 +633,7 @@ export function deleteTransaction(id: number): void {
   db.withTransactionSync(() => {
     db.runSync('UPDATE debt_payments SET paid = 0, txn_id = NULL WHERE txn_id = ?', id);
     db.runSync('DELETE FROM goal_moves WHERE txn_id = ?', id);
+    db.runSync('UPDATE bill_payments SET txn_id = NULL WHERE txn_id = ?', id); // the bill stays paid; only its entry goes
     db.runSync('DELETE FROM transactions WHERE id = ?', id);
   });
 }
@@ -953,10 +981,10 @@ export function savingsReport(from: string, to: string): SavingsReport {
 // ---------- Backup and restore ----------
 const BACKUP_TABLES = [
   'accounts', 'categories', 'transactions', 'debts', 'debt_payments',
-  'recurring', 'recurring_log', 'budgets', 'goals', 'transfers', 'goal_moves',
+  'recurring', 'recurring_log', 'budgets', 'goals', 'transfers', 'goal_moves', 'bills', 'bill_payments',
 ];
 // Tables added after the first release: an older backup may not have them.
-const OPTIONAL_TABLES = ['transfers', 'goal_moves'];
+const OPTIONAL_TABLES = ['transfers', 'goal_moves', 'bills', 'bill_payments'];
 
 export function exportAll(): string {
   const tables: Record<string, unknown[]> = {};
@@ -1226,7 +1254,7 @@ export function pendingRecurring(month: string): PendingRecurring[] {
 
 // ---------- Undo: take a copy of what a delete removes, put it back with the same ids ----------
 export type Snapshot = { table: string; rows: Record<string, unknown>[] }[];
-export type SnapshotKind = 'debt' | 'payment' | 'recurring' | 'goal' | 'category' | 'account' | 'transfer' | 'transaction';
+export type SnapshotKind = 'bill' | 'debt' | 'payment' | 'recurring' | 'goal' | 'category' | 'account' | 'transfer' | 'transaction';
 
 function rowsOf(table: string, where: string, ...args: (string | number)[]): Record<string, unknown>[] {
   return db.getAllSync<Record<string, unknown>>(`SELECT * FROM ${table} WHERE ${where}`, ...args);
@@ -1235,6 +1263,8 @@ function rowsOf(table: string, where: string, ...args: (string | number)[]): Rec
 // Call this BEFORE deleting. Parent rows come first so they are restored first.
 export function takeSnapshot(kind: SnapshotKind, id: number): Snapshot {
   switch (kind) {
+    case 'bill':
+      return [{ table: 'bills', rows: rowsOf('bills', 'id = ?', id) }, { table: 'bill_payments', rows: rowsOf('bill_payments', 'bill_id = ?', id) }];
     case 'debt': {
       const pays = rowsOf('debt_payments', 'debt_id = ?', id);
       const txnIds = pays.map((p) => p.txn_id).filter((x): x is number => typeof x === 'number');
@@ -1252,6 +1282,7 @@ export function takeSnapshot(kind: SnapshotKind, id: number): Snapshot {
     case 'transaction':
       return [
         { table: 'transactions', rows: rowsOf('transactions', 'id = ?', id) },
+        { table: 'bill_payments', rows: rowsOf('bill_payments', 'txn_id = ?', id) },
         { table: 'goal_moves', rows: rowsOf('goal_moves', 'txn_id = ?', id) },
         { table: 'debt_payments', rows: rowsOf('debt_payments', 'txn_id = ?', id) },
       ];
@@ -1319,4 +1350,176 @@ export function needsWelcome(): boolean {
 
 export function markWelcomed(): void {
   setSetting('welcomed', '1');
+}
+
+// ---------- Bills and subscriptions ----------
+// A bill has a next due date. Paying records an expense (unless asked not to) and moves the due date on;
+// skipping moves it on without paying. Each pay or skip is kept in bill_payments as history.
+export interface Bill {
+  id: number;
+  name: string;
+  kind: 'bill' | 'subscription';
+  amountPaise: number; // the usual amount; for a variable bill, the last amount paid
+  variable: boolean; // the amount changes every time (electricity, water)
+  freq: string; // a BillFreq from src/bills.ts
+  nextDue: string; // YYYY-MM-DD
+  anchorDay: number;
+  categoryId: number | null;
+  categoryName: string | null;
+  accountId: number | null;
+  accountName: string | null;
+  remindDays: number; // -1 = no reminder
+  active: boolean;
+  note: string;
+  lastPaidOn: string | null;
+}
+export interface BillInput {
+  name: string;
+  kind: 'bill' | 'subscription';
+  amountPaise: number;
+  variable: boolean;
+  freq: string;
+  nextDue: string;
+  categoryId: number | null;
+  accountId: number | null;
+  remindDays: number;
+  note: string;
+}
+export interface BillPayment { id: number; dueDate: string; paidOn: string | null; amountPaise: number; skipped: boolean; txnId: number | null }
+
+export function listBills(): Bill[] {
+  return db
+    .getAllSync<Omit<Bill, 'variable' | 'active'> & { variable: number; active: number }>(
+      `SELECT b.id, b.name, b.kind, b.amount_paise AS amountPaise, b.variable, b.freq, b.next_due AS nextDue, b.anchor_day AS anchorDay,
+              b.category_id AS categoryId, ${FULL_NAME} AS categoryName, b.account_id AS accountId, a.name AS accountName,
+              b.remind_days AS remindDays, b.active, b.note,
+              (SELECT MAX(paid_on) FROM bill_payments p WHERE p.bill_id = b.id AND p.skipped = 0) AS lastPaidOn
+         FROM bills b LEFT JOIN categories c ON c.id = b.category_id ${PARENT_JOIN}
+              LEFT JOIN accounts a ON a.id = b.account_id
+        ORDER BY b.active DESC, b.next_due, b.name COLLATE NOCASE`,
+    )
+    .map((b) => ({ ...b, variable: b.variable === 1, active: b.active === 1 }));
+}
+
+export function listBillPayments(billId: number): BillPayment[] {
+  return db
+    .getAllSync<Omit<BillPayment, 'skipped'> & { skipped: number }>(
+      `SELECT id, due_date AS dueDate, paid_on AS paidOn, amount_paise AS amountPaise, skipped, txn_id AS txnId
+         FROM bill_payments WHERE bill_id = ? ORDER BY due_date DESC, id DESC`,
+      billId,
+    )
+    .map((p) => ({ ...p, skipped: p.skipped === 1 }));
+}
+
+function checkBill(b: BillInput): string | null {
+  if (!b.name.trim()) return 'Enter a name.';
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(b.nextDue)) return 'Pick the next due date.';
+  if (!b.variable && b.amountPaise <= 0) return 'Enter the amount.';
+  return null;
+}
+
+export function addBill(b: BillInput): number | string {
+  const err = checkBill(b);
+  if (err) return err;
+  const r = db.runSync(
+    `INSERT INTO bills (name, kind, amount_paise, variable, freq, next_due, anchor_day, category_id, account_id, remind_days, note)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    b.name.trim(), b.kind, Math.max(0, b.amountPaise), b.variable ? 1 : 0, b.freq, b.nextDue, Number(b.nextDue.slice(8, 10)),
+    b.categoryId, b.accountId, b.remindDays, b.note.trim(),
+  );
+  return r.lastInsertRowId;
+}
+
+export function updateBill(id: number, b: BillInput): string | null {
+  const err = checkBill(b);
+  if (err) return err;
+  db.runSync(
+    `UPDATE bills SET name = ?, kind = ?, amount_paise = ?, variable = ?, freq = ?, next_due = ?, anchor_day = ?, category_id = ?,
+            account_id = ?, remind_days = ?, note = ? WHERE id = ?`,
+    b.name.trim(), b.kind, Math.max(0, b.amountPaise), b.variable ? 1 : 0, b.freq, b.nextDue, Number(b.nextDue.slice(8, 10)),
+    b.categoryId, b.accountId, b.remindDays, b.note.trim(), id,
+  );
+  return null;
+}
+
+// Deletes the bill and its history. Expense entries it added stay in Entries.
+export function deleteBill(id: number): void {
+  db.withTransactionSync(() => {
+    db.runSync('DELETE FROM bill_payments WHERE bill_id = ?', id);
+    db.runSync('DELETE FROM bills WHERE id = ?', id);
+  });
+}
+
+export function setBillActive(id: number, active: boolean): void {
+  db.runSync('UPDATE bills SET active = ? WHERE id = ?', active ? 1 : 0, id);
+}
+
+function billCategory(categoryId: number | null): number | null {
+  if (categoryId !== null && db.getFirstSync('SELECT id FROM categories WHERE id = ?', categoryId)) return categoryId;
+  return (
+    db.getFirstSync<{ id: number }>("SELECT id FROM categories WHERE kind = 'expense' AND name = 'Bills' AND parent_id IS NULL")?.id ??
+    db.getFirstSync<{ id: number }>("SELECT id FROM categories WHERE kind = 'expense' AND parent_id IS NULL ORDER BY id")?.id ??
+    null
+  );
+}
+
+// Pays the bill that is due now: adds an expense (when addEntry), keeps the payment in the history and moves
+// the due date on by one period. Returns the payment id, or an error message.
+export function payBill(id: number, amountPaise: number, paidOn: string, accountId: number | null, addEntry = true): number | string {
+  if (amountPaise <= 0) return 'Enter the amount paid.';
+  let out: number | string = 'Bill not found.';
+  db.withTransactionSync(() => {
+    const b = db.getFirstSync<{ name: string; freq: string; next_due: string; anchor_day: number; category_id: number | null; account_id: number | null; variable: number }>(
+      'SELECT name, freq, next_due, anchor_day, category_id, account_id, variable FROM bills WHERE id = ?', id,
+    );
+    if (!b) return;
+    let txnId: number | null = null;
+    if (addEntry) {
+      const cat = billCategory(b.category_id);
+      const acc = accountId ?? b.account_id ?? db.getFirstSync<{ id: number }>('SELECT id FROM accounts ORDER BY id')?.id ?? null;
+      if (cat !== null && acc !== null) {
+        txnId = db.runSync(
+          "INSERT INTO transactions (kind, amount_paise, category_id, account_id, date, note) VALUES ('expense', ?, ?, ?, ?, ?)",
+          amountPaise, cat, acc, paidOn, `Bill: ${b.name}`,
+        ).lastInsertRowId;
+      }
+    }
+    const r = db.runSync(
+      'INSERT INTO bill_payments (bill_id, due_date, paid_on, amount_paise, skipped, txn_id) VALUES (?, ?, ?, ?, 0, ?)',
+      id, b.next_due, paidOn, amountPaise, txnId,
+    );
+    // a variable bill remembers the last amount, so the next estimate is close
+    db.runSync(
+      `UPDATE bills SET next_due = ?${b.variable ? ', amount_paise = ?' : ''} WHERE id = ?`,
+      ...((b.variable ? [nextDueDate(b.next_due, b.freq, b.anchor_day), amountPaise, id] : [nextDueDate(b.next_due, b.freq, b.anchor_day), id]) as (string | number)[]),
+    );
+    out = r.lastInsertRowId;
+  });
+  return out;
+}
+
+// Moves the due date on without paying (a month you did not use the service, for example).
+export function skipBill(id: number): void {
+  db.withTransactionSync(() => {
+    const b = db.getFirstSync<{ freq: string; next_due: string; anchor_day: number }>('SELECT freq, next_due, anchor_day FROM bills WHERE id = ?', id);
+    if (!b) return;
+    db.runSync('INSERT INTO bill_payments (bill_id, due_date, paid_on, amount_paise, skipped) VALUES (?, ?, NULL, 0, 1)', id, b.next_due);
+    db.runSync('UPDATE bills SET next_due = ? WHERE id = ?', nextDueDate(b.next_due, b.freq, b.anchor_day), id);
+  });
+}
+
+// Undoes a pay or skip: removes its expense entry and history row, and puts the due date back.
+export function undoBillPayment(paymentId: number): void {
+  db.withTransactionSync(() => {
+    const p = db.getFirstSync<{ bill_id: number; due_date: string; txn_id: number | null }>('SELECT bill_id, due_date, txn_id FROM bill_payments WHERE id = ?', paymentId);
+    if (!p) return;
+    if (p.txn_id !== null) db.runSync('DELETE FROM transactions WHERE id = ?', p.txn_id);
+    db.runSync('DELETE FROM bill_payments WHERE id = ?', paymentId);
+    db.runSync('UPDATE bills SET next_due = ? WHERE id = ?', p.due_date, p.bill_id);
+  });
+}
+
+// Active bills due on or before `until`, soonest first (overdue ones included).
+export function billsDueBy(until: string): Bill[] {
+  return listBills().filter((b) => b.active && b.nextDue <= until);
 }

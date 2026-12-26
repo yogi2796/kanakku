@@ -780,3 +780,93 @@ describe('debt types, monthly EMIs and credit cards', () => {
     expect(db.listDebts()[0].paidPaise).toBe(0);
   });
 });
+
+describe('bills and subscriptions', () => {
+  const base = { kind: 'subscription' as const, variable: false, freq: 'monthly', categoryId: null, accountId: null, remindDays: 2, note: '' };
+
+  it('pays a bill: adds an expense under Bills, keeps history and moves the due date on', async () => {
+    const db = await emptyDb();
+    const id = db.addBill({ ...base, name: 'Netflix', amountPaise: rs(199), nextDue: '2027-01-31' }) as number;
+    const pid = db.payBill(id, rs(199), '2027-01-30', null);
+    expect(typeof pid).toBe('number');
+    const b = db.listBills()[0];
+    expect([b.nextDue, b.lastPaidOn]).toEqual(['2027-02-28', '2027-01-30']);
+    const t = db.listTransactions()[0];
+    expect([t.categoryName, t.amountPaise, t.date, t.note, t.accountName]).toEqual(['Bills', rs(199), '2027-01-30', 'Bill: Netflix', 'Bank']);
+    db.payBill(id, rs(199), '2027-02-27', accId(db, 'Cash'));
+    expect(db.listBills()[0].nextDue).toBe('2027-03-31'); // back on the 31st
+    expect(db.listTransactions()[0].accountName).toBe('Cash');
+    expect(db.listBillPayments(id).map((p) => p.dueDate)).toEqual(['2027-02-28', '2027-01-31']);
+  });
+
+  it('uses the chosen category, remembers the last amount of a variable bill, and can pay without an entry', async () => {
+    const db = await emptyDb();
+    const food = catId(db, 'expense', 'Food');
+    const id = db.addBill({ ...base, kind: 'bill', name: 'EB', amountPaise: rs(900), variable: true, freq: 'bimonthly', nextDue: '2027-01-10', categoryId: food }) as number;
+    db.payBill(id, rs(1240), '2027-01-09', null);
+    let b = db.listBills()[0];
+    expect([b.amountPaise, b.nextDue]).toEqual([rs(1240), '2027-03-10']);
+    expect(db.listTransactions()[0].categoryName).toBe('Food');
+    db.payBill(id, rs(1100), '2027-03-10', null, false);
+    b = db.listBills()[0];
+    expect(db.listTransactions()).toHaveLength(1);
+    expect(db.listBillPayments(id)[0].txnId).toBeNull();
+    expect(b.nextDue).toBe('2027-05-10');
+  });
+
+  it('skips and undoes, putting the due date back and removing the entry', async () => {
+    const db = await emptyDb();
+    const id = db.addBill({ ...base, name: 'Gym', amountPaise: rs(1500), nextDue: '2027-01-05' }) as number;
+    db.skipBill(id);
+    expect(db.listBills()[0].nextDue).toBe('2027-02-05');
+    expect(db.listBillPayments(id)[0].skipped).toBe(true);
+    const pid = db.payBill(id, rs(1500), '2027-02-05', null) as number;
+    expect(db.listTransactions()).toHaveLength(1);
+    db.undoBillPayment(pid);
+    expect(db.listTransactions()).toHaveLength(0);
+    expect(db.listBills()[0].nextDue).toBe('2027-02-05');
+  });
+
+  it('refuses bad input, lists bills due by a date, and blocks deleting a category or account a bill uses', async () => {
+    const db = await emptyDb();
+    expect(db.addBill({ ...base, name: ' ', amountPaise: rs(1), nextDue: '2027-01-01' })).toBe('Enter a name.');
+    expect(db.addBill({ ...base, name: 'X', amountPaise: 0, nextDue: '2027-01-01' })).toBe('Enter the amount.');
+    expect(db.payBill(1, 0, '2027-01-01', null)).toBe('Enter the amount paid.');
+    const ent = catId(db, 'expense', 'Entertainment');
+    db.addBill({ ...base, name: 'Soon', amountPaise: rs(100), nextDue: '2027-01-03', categoryId: ent, accountId: accId(db, 'Cash') });
+    const later = db.addBill({ ...base, name: 'Later', amountPaise: rs(100), nextDue: '2027-02-01' }) as number;
+    const paused = db.addBill({ ...base, name: 'Paused', amountPaise: rs(100), nextDue: '2027-01-01' }) as number;
+    db.setBillActive(paused, false);
+    expect(db.billsDueBy('2027-01-07').map((b) => b.name)).toEqual(['Soon']);
+    expect(db.categoryUseCount(ent)).toBe(1);
+    expect(db.accountUseCount(accId(db, 'Cash'))).toBe(1);
+    db.deleteBill(later);
+    expect(db.listBills().map((b) => b.name)).toEqual(['Soon', 'Paused']);
+  });
+
+  it('deleting the expense entry keeps the bill paid; delete and undo bring the bill back; backups include bills', async () => {
+    const db = await emptyDb();
+    const id = db.addBill({ ...base, name: 'Spotify', amountPaise: rs(119), nextDue: '2027-01-15' }) as number;
+    db.payBill(id, rs(119), '2027-01-15', null);
+    db.deleteTransaction(db.listTransactions()[0].id);
+    expect(db.listBillPayments(id)[0].txnId).toBeNull();
+    expect(db.listBills()[0].nextDue).toBe('2027-02-15');
+
+    const snap = db.takeSnapshot('bill', id);
+    db.deleteBill(id);
+    expect(db.listBills()).toHaveLength(0);
+    db.restoreSnapshot(snap);
+    expect(db.listBillPayments(id)).toHaveLength(1);
+
+    const json = db.exportAll();
+    db.deleteBill(id);
+    expect(db.importAll(json)).toBeNull();
+    expect(db.listBills().map((b) => b.name)).toEqual(['Spotify']);
+    // an older backup without the bills tables still restores
+    const old = JSON.parse(json);
+    delete old.tables.bills;
+    delete old.tables.bill_payments;
+    expect(db.importAll(JSON.stringify(old))).toBeNull();
+    expect(db.listBills()).toHaveLength(0);
+  });
+});

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { BackHandler, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { useNavigation, useRoute } from '@react-navigation/native';
 import { colors, radius, tint } from '../theme';
 import AccountsScreen from './AccountsScreen';
 import BackupScreen from './BackupScreen';
@@ -8,6 +9,7 @@ import AboutScreen from './AboutScreen';
 import AppearanceScreen from './AppearanceScreen';
 import ExportScreen from './ExportScreen';
 import BudgetsScreen from './BudgetsScreen';
+import BillsScreen from './BillsScreen';
 import CategoriesScreen from './CategoriesScreen';
 import GoalsScreen from './GoalsScreen';
 import RecurringScreen from './RecurringScreen';
@@ -15,13 +17,14 @@ import RemindersScreen from './RemindersScreen';
 import SecurityScreen from './SecurityScreen';
 import PrivacyScreen from './PrivacyScreen';
 
-type View_ = 'categories' | 'accounts' | 'recurring' | 'budgets' | 'goals' | 'reminders' | 'backup' | 'export' | 'security' | 'privacy' | 'about' | 'appearance';
+type View_ = 'bills' | 'categories' | 'accounts' | 'recurring' | 'budgets' | 'goals' | 'reminders' | 'backup' | 'export' | 'security' | 'privacy' | 'about' | 'appearance';
 type IconName = React.ComponentProps<typeof Ionicons>['name'];
 
 const GROUPS: { title: string; items: { view: View_; title: string; detail: string; icon: IconName; color: string }[] }[] = [
   {
     title: 'Money',
     items: [
+      { view: 'bills', title: 'Bills and subscriptions', detail: 'Due dates, reminders and what they cost a year', icon: 'receipt', color: '#ef4444' },
       { view: 'budgets', title: 'Budgets', detail: 'Monthly limit for each category', icon: 'speedometer', color: '#14b8a6' },
       { view: 'goals', title: 'Savings goals', detail: 'Emergency, school, index and yearly funds', icon: 'flag', color: '#f59e0b' },
       { view: 'recurring', title: 'Recurring items', detail: 'Rent, salary and EMIs added automatically', icon: 'repeat', color: '#8b5cf6' },
@@ -36,7 +39,7 @@ const GROUPS: { title: string; items: { view: View_; title: string; detail: stri
     title: 'App',
     items: [
       { view: 'appearance', title: 'Appearance', detail: 'Main colour, light or dark', icon: 'color-palette', color: '#a855f7' },
-      { view: 'reminders', title: 'Reminders', detail: 'Daily, debt and backup notifications', icon: 'notifications', color: '#f97316' },
+      { view: 'reminders', title: 'Reminders', detail: 'Daily, bill, debt and backup notifications', icon: 'notifications', color: '#f97316' },
       { view: 'backup', title: 'Backup and restore', detail: 'Save your data outside the phone', icon: 'cloud-upload', color: '#0ea5e9' },
       { view: 'export', title: 'Export to Excel (CSV)', detail: 'Entries and debts as a spreadsheet file', icon: 'document-text', color: '#16a34a' },
       { view: 'security', title: 'PIN lock', detail: 'PIN and fingerprint unlock', icon: 'lock-closed', color: '#64748b' },
@@ -48,6 +51,19 @@ const GROUPS: { title: string; items: { view: View_; title: string; detail: stri
 
 export default function SettingsScreen() {
   const [view, setView] = useState<View_ | null>(null);
+  const route = useRoute();
+  const navigation = useNavigation();
+
+  // Other tabs can open a section directly: navigate('Settings', { open: 'bills' }).
+  const open = (route.params as { open?: View_ } | undefined)?.open;
+  const [seenOpen, setSeenOpen] = useState<View_ | undefined>(undefined);
+  if (open !== seenOpen) {
+    setSeenOpen(open);
+    if (open) setView(open);
+  }
+  useEffect(() => {
+    if (open) navigation.setParams({ open: undefined } as never);
+  }, [open, navigation]);
 
   useEffect(() => {
     if (view === null) return;
@@ -58,6 +74,7 @@ export default function SettingsScreen() {
   if (view !== null) {
     const back = () => setView(null);
     switch (view) {
+      case 'bills': return <BillsScreen onBack={back} />;
       case 'categories': return <CategoriesScreen onBack={back} />;
       case 'accounts': return <AccountsScreen onBack={back} />;
       case 'recurring': return <RecurringScreen onBack={back} />;

@@ -16,12 +16,13 @@ import { colors, radius } from '../theme';
 const ITEMS: { key: ReminderKey; title: string; detail: string; time: boolean }[] = [
   { key: 'daily', title: 'Daily reminder', detail: 'Every day: log today\'s spending.', time: true },
   { key: 'debt', title: 'Debt reminder', detail: 'Once a month: lists the debt payments still unpaid and their total.', time: true },
+  { key: 'bills', title: 'Bill reminder', detail: 'Before each bill or subscription is due, as set on the bill (2 days before by default).', time: true },
   { key: 'backup', title: 'Backup reminder', detail: 'On the 5th of every month: save a backup outside the phone.', time: true },
 ];
 
 export default function RemindersScreen({ onBack }: { onBack: () => void }) {
-  const [on, setOn] = useState<Record<ReminderKey, boolean>>({ daily: reminderOn('daily'), debt: reminderOn('debt'), backup: reminderOn('backup') });
-  const [times, setTimes] = useState<Record<ReminderKey, string>>({ daily: getReminderTime('daily'), debt: getReminderTime('debt'), backup: getReminderTime('backup') });
+  const [on, setOn] = useState<Record<ReminderKey, boolean>>({ daily: reminderOn('daily'), debt: reminderOn('debt'), backup: reminderOn('backup'), bills: reminderOn('bills') });
+  const [times, setTimes] = useState<Record<ReminderKey, string>>({ daily: getReminderTime('daily'), debt: getReminderTime('debt'), backup: getReminderTime('backup'), bills: getReminderTime('bills') });
   const [debtDay, setDebtDay] = useState(String(getDebtDay()));
 
   const flip = async (key: ReminderKey, value: boolean) => {

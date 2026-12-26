@@ -10,7 +10,9 @@ import ProgressBar from '../components/ProgressBar';
 import { CategoryBreakdown, IconBubble, MonthSwitcher, Panel, SectionHeader, shared } from '../components/Display';
 import {
   BudgetRow,
+  Bill,
   DueDebtMonth,
+  billsDueBy,
   PendingRecurring,
   applyDueRecurring,
   budgetRows,
@@ -22,6 +24,7 @@ import {
   unpaidDebtMonths,
 } from '../db';
 import { currentMonth, monthLabel, rupees, todayIso } from '../format';
+import { addDays, billLook, dueText } from '../bills';
 import { colors } from '../theme';
 
 export default function HomeScreen() {
@@ -33,6 +36,7 @@ export default function HomeScreen() {
   const [cats, setCats] = useState<{ name: string; paise: number }[]>([]);
   const [upcoming, setUpcoming] = useState<PendingRecurring[]>([]);
   const [debtMonths, setDebtMonths] = useState<DueDebtMonth[]>([]);
+  const [bills, setBills] = useState<Bill[]>([]);
   const [backupDue, setBackupDue] = useState(false);
   const [crash, setCrash] = useState<LastCrash | null>(() => getLastCrash());
 
@@ -44,6 +48,7 @@ export default function HomeScreen() {
       setBudgets(budgetRows(month).filter((b) => b.limitPaise !== null));
       setUpcoming(month === currentMonth() ? pendingRecurring(month) : []);
       setDebtMonths(unpaidDebtMonths(currentMonth()));
+      setBills(billsDueBy(addDays(todayIso(), 7)));
       const last = getSetting('last_backup');
       const ageDays = last ? (Date.now() - Date.parse(last)) / 86_400_000 : Infinity;
       // Without an automatic backup folder the data has no copy at all, so remind after a week instead of a month.
@@ -118,9 +123,23 @@ export default function HomeScreen() {
           </Panel>
         ) : null}
 
-        {isNow && (upcoming.length > 0 || thisMonthDebts || nextDebts) ? (
+        {isNow && (upcoming.length > 0 || bills.length > 0 || thisMonthDebts || nextDebts) ? (
           <Panel>
             <SectionHeader icon="calendar-outline" color={colors.accent} title="Coming up" />
+            {bills.map((b) => {
+              const look = billLook(b.name, b.kind);
+              const overdue = b.nextDue < todayIso();
+              return (
+                <Pressable key={`b${b.id}`} style={shared.listRow} onPress={() => navigation.navigate(...(['Settings', { open: 'bills' }] as never as [never]))}>
+                  <IconBubble round name={look.icon} color={look.color} />
+                  <View style={styles.flex}>
+                    <Text style={shared.rowName} numberOfLines={1}>{b.name}</Text>
+                    <Text style={[shared.rowSub, overdue && { color: colors.expense, fontWeight: '700' }]}>{dueText(b.nextDue, todayIso())}</Text>
+                  </View>
+                  <Text style={[shared.rowAmt, { color: colors.expense }]}>{b.variable ? '~' : ''}{rupees(b.amountPaise)}</Text>
+                </Pressable>
+              );
+            })}
             {upcoming.map((r) => {
               const c = r.kind === 'income' ? colors.income : colors.expense;
               return (
