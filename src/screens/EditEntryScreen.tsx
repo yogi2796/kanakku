@@ -75,7 +75,7 @@ export default function EditEntryScreen({ txn, onDone }: { txn: Txn; onDone: () 
   };
 
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
+    <ScrollView style={styles.screen} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets keyboardDismissMode="on-drag">
       <BackHeader title={tr('Edit entry')} onBack={onDone} />
 
       <View style={styles.toggle}>

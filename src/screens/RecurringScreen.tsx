@@ -109,7 +109,7 @@ export default function RecurringScreen({ onBack }: { onBack: () => void }) {
   };
 
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
+    <ScrollView style={styles.screen} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets keyboardDismissMode="on-drag">
       <BackHeader title={tr('Recurring items')} onBack={onBack} />
       <Text style={styles.meta}>
         {tr('Each month, on the chosen day, an entry is added automatically the next time you open the app.')}</Text>

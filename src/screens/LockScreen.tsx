@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import * as LocalAuthentication from 'expo-local-authentication';
 import { PIN_LENGTH, biometricEnabled, checkPin, clearFailures, lockoutRemainingMs, recordFailure, triesLeft } from '../pin';
 import { colors } from '../theme';
@@ -76,7 +76,7 @@ export default function LockScreen({ onUnlock }: { onUnlock: () => void }) {
       ) : null}
       {bio && !waiting ? (
         <Pressable onPress={() => void tryFingerprint()}>
-          <Text style={styles.link}>{tr('Use fingerprint')}</Text>
+          <Text style={styles.link}>{Platform.OS === 'ios' ? tr('Use Face ID') : tr('Use fingerprint')}</Text>
         </Pressable>
       ) : null}
     </View>

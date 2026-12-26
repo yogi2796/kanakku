@@ -250,7 +250,7 @@ export default function AddScreen() {
     setParts((ps) => ps.map((p, j) => (j === i ? { ...p, ...patch } : p)));
 
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
+    <ScrollView style={styles.screen} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets keyboardDismissMode="on-drag">
       <View style={styles.toggle}>
         {(['expense', 'income'] as Kind[]).map((k) => (
           <Pressable key={k} style={[styles.toggleBtn, kind === k && styles.toggleOn]} onPress={() => setKind(k)} accessibilityRole="button">
@@ -272,7 +272,7 @@ export default function AddScreen() {
       {recent.length > 0 && !smsFilled && (
         <View>
           <Text style={styles.label}>{tr('Repeat a recent entry')}</Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips} keyboardShouldPersistTaps="handled">
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
             {recent.map((t, i) => (
               <Chip key={i} label={`${t.note || t.categoryName} · ${rupees(t.amountPaise)}`} onPress={() => applyTemplate(t)} />
             ))}

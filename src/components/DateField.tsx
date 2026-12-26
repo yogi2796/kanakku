@@ -1,9 +1,9 @@
-import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useState } from 'react';
+import { Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
+import DateTimePicker, { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
 import { todayIso, monthNamesShort } from '../format';
-import { colors, radius } from '../theme';
+import { colors, isDark, radius } from '../theme';
 import { tr } from '../i18n';
 
 const MON = monthNamesShort();
@@ -31,13 +31,20 @@ interface Props {
 }
 
 export default function DateField({ value, onChange, monthOnly, chips, onCard }: Props) {
-  const open = () =>
+  const [iosDate, setIosDate] = useState<Date | null>(null); // the iPhone sheet is open while this is set
+  const pick = (d: Date) => onChange(monthOnly ? iso(d).slice(0, 7) : iso(d));
+  const open = () => {
+    if (Platform.OS !== 'android') {
+      setIosDate(value ? parse(value) : new Date());
+      return;
+    }
     DateTimePickerAndroid.open({
       value: value ? parse(value) : new Date(),
       mode: 'date',
       // onValueChange fires only when a date is picked (Cancel calls onDismiss, which needs nothing here).
-      onValueChange: (_e, d) => onChange(monthOnly ? iso(d).slice(0, 7) : iso(d)),
+      onValueChange: (_e, d) => pick(d),
     });
+  };
 
   const pickDay = (offset: number) => {
     const d = new Date();
@@ -64,6 +71,29 @@ export default function DateField({ value, onChange, monthOnly, chips, onCard }:
           </Pressable>
         </View>
       ) : null}
+      {iosDate ? (
+        <Modal visible transparent animationType="slide" onRequestClose={() => setIosDate(null)}>
+          <Pressable style={styles.backdrop} onPress={() => setIosDate(null)} accessibilityLabel={tr('Close')} />
+          <View style={styles.sheet}>
+            <DateTimePicker
+              value={iosDate}
+              mode="date"
+              display="inline"
+              accentColor={colors.accent}
+              themeVariant={isDark ? 'dark' : 'light'}
+              onValueChange={(_e, d) => setIosDate(d)}
+            />
+            <View style={styles.sheetButtons}>
+              <Pressable style={styles.sheetBtn} onPress={() => setIosDate(null)} accessibilityRole="button">
+                <Text style={styles.cancelText}>{tr('Cancel')}</Text>
+              </Pressable>
+              <Pressable style={[styles.sheetBtn, styles.doneBtn]} onPress={() => { pick(iosDate); setIosDate(null); }} accessibilityRole="button">
+                <Text style={styles.doneText}>{tr('Done')}</Text>
+              </Pressable>
+            </View>
+          </View>
+        </Modal>
+      ) : null}
     </View>
   );
 }
@@ -78,4 +108,11 @@ const styles = StyleSheet.create({
   chipOn: { backgroundColor: colors.accentFill },
   chipText: { color: colors.text, fontSize: 13 },
   chipTextOn: { color: '#ffffff', fontWeight: '600' },
+  backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.4)' },
+  sheet: { backgroundColor: colors.card, borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: 16, paddingBottom: 34, gap: 12 },
+  sheetButtons: { flexDirection: 'row', gap: 10 },
+  sheetBtn: { flex: 1, alignItems: 'center', paddingVertical: 13, borderRadius: radius, backgroundColor: colors.bg },
+  doneBtn: { backgroundColor: colors.accentFill },
+  cancelText: { color: colors.text, fontSize: 16, fontWeight: '600' },
+  doneText: { color: '#ffffff', fontSize: 16, fontWeight: '700' },
 });

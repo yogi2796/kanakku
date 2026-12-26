@@ -125,6 +125,7 @@ Do these in order on a build you have installed. Tick each one. Write down anyth
 - [ ] Add → Add receipt photo → Camera (allow the camera) and Gallery. Save: Entries shows a small camera mark. Edit the entry → tap the photo to see it full size → Replace → Remove (asks first).
 - [ ] Receipt photos are not in backup files. After restoring a backup on a new phone, the entry says the photo is not on this phone.
 - [ ] Settings → Appearance → தமிழ் → Apply and restart. Walk every tab: text is in Tamil, nothing overlaps or is cut in half, amounts and dates read right. Category and account names stay as you typed them. Switch back to English.
+- [ ] On a new install (or a test phone with no data): Settings → Try with sample data. Every tab and Settings section (budgets, bills, goals, recurring, debts, owed to me, reports, year card) shows filled-in data, nothing dated in the future. Settings → Remove sample data empties it again; PIN, theme and language stay. On a phone that already has your data the option does not appear.
 
 ### I. If something breaks
 - The app shows **"Something went wrong"** with buttons: **Share a copy of my data** first, then try again.

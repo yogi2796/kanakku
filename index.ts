@@ -1,3 +1,4 @@
+import { Platform } from 'react-native';
 import { registerRootComponent } from 'expo';
 import { registerWidgetTaskHandler } from 'react-native-android-widget';
 
@@ -9,4 +10,4 @@ import { widgetTaskHandler } from './src/widget/widget-task-handler';
 // the environment is set up appropriately
 registerRootComponent(App);
 // The home screen widget draws itself through this handler, even when the app is closed.
-registerWidgetTaskHandler(widgetTaskHandler);
+if (Platform.OS === 'android') registerWidgetTaskHandler(widgetTaskHandler);

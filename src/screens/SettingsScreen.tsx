@@ -1,7 +1,7 @@
-import React, { useEffect, useState } from 'react';
-import { BackHandler, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useCallback, useEffect, useState } from 'react';
+import { Alert, BackHandler, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { useNavigation, useRoute } from '@react-navigation/native';
+import { useFocusEffect, useNavigation, useRoute } from '@react-navigation/native';
 import { colors, radius, tint } from '../theme';
 import AccountsScreen from './AccountsScreen';
 import BackupScreen from './BackupScreen';
@@ -18,6 +18,8 @@ import RemindersScreen from './RemindersScreen';
 import SecurityScreen from './SecurityScreen';
 import PrivacyScreen from './PrivacyScreen';
 import { tr } from '../i18n';
+import { canLoadSampleData, hasSampleData, loadSampleData, removeSampleData } from '../sampleData';
+import { showToast } from '../toast';
 
 type View_ = 'bills' | 'categories' | 'accounts' | 'recurring' | 'budgets' | 'goals' | 'reminders' | 'backup' | 'export' | 'import' | 'security' | 'privacy' | 'about' | 'appearance';
 type IconName = React.ComponentProps<typeof Ionicons>['name'];
@@ -54,6 +56,31 @@ const GROUPS: { title: string; items: { view: View_; title: string; detail: stri
 
 export default function SettingsScreen() {
   const [view, setView] = useState<View_ | null>(null);
+  const [sample, setSample] = useState<'load' | 'remove' | null>(null);
+  const refreshSample = useCallback(() => setSample(hasSampleData() ? 'remove' : canLoadSampleData() ? 'load' : null), []);
+  useFocusEffect(refreshSample);
+
+  const loadSample = () =>
+    Alert.alert(tr('Add sample data?'), tr('Fills the app with made-up entries, budgets, bills, debts, goals and money lent so you can see every screen. You can remove it here later.'), [
+      { text: tr('Cancel'), style: 'cancel' },
+      {
+        text: tr('Add sample data'),
+        onPress: () => {
+          try {
+            const err = loadSampleData();
+            showToast(err ?? tr('Sample data added'));
+          } catch {
+            showToast(tr('Something went wrong. Please try again.'));
+          }
+          refreshSample();
+        },
+      },
+    ]);
+  const removeSample = () =>
+    Alert.alert(tr('Remove sample data?'), tr('Removes every entry, budget, bill, debt, goal and loan, including anything you added after the sample. Your PIN, theme, language and reminders stay.'), [
+      { text: tr('Cancel'), style: 'cancel' },
+      { text: tr('Remove'), style: 'destructive', onPress: () => { removeSampleData(); showToast(tr('Sample data removed')); refreshSample(); } },
+    ]);
   const route = useRoute();
   const navigation = useNavigation();
 
@@ -70,12 +97,12 @@ export default function SettingsScreen() {
 
   useEffect(() => {
     if (view === null) return;
-    const sub = BackHandler.addEventListener('hardwareBackPress', () => { setView(null); return true; });
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => { setView(null); refreshSample(); return true; });
     return () => sub.remove();
-  }, [view]);
+  }, [view, refreshSample]);
 
   if (view !== null) {
-    const back = () => setView(null);
+    const back = () => { setView(null); refreshSample(); };
     switch (view) {
       case 'bills': return <BillsScreen onBack={back} />;
       case 'categories': return <CategoriesScreen onBack={back} />;
@@ -128,6 +155,21 @@ export default function SettingsScreen() {
           </View>
         </View>
       ))}
+
+      {sample ? (
+        <View style={styles.card}>
+          <Pressable style={({ pressed }) => [styles.menuRow, pressed && styles.pressed]} onPress={sample === 'load' ? loadSample : removeSample} accessibilityRole="button">
+            <View style={[styles.iconBox, { backgroundColor: tint(sample === 'load' ? '#0891b2' : '#dc2626', 0.14) }]}>
+              <Ionicons name={sample === 'load' ? 'sparkles' : 'trash'} size={19} color={sample === 'load' ? '#0891b2' : '#dc2626'} />
+            </View>
+            <View style={styles.menuText}>
+              <Text style={styles.menuTitle}>{sample === 'load' ? tr('Try with sample data') : tr('Remove sample data')}</Text>
+              <Text style={styles.detail}>{sample === 'load' ? tr('See every screen filled in. Shown only while the app is empty.') : tr('Clear the made-up data and start using the app for real')}</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={18} color={colors.muted} />
+          </Pressable>
+        </View>
+      ) : null}
     </ScrollView>
   );
 }

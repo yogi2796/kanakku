@@ -4,6 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { SmsEntry, parseBankSms } from '../sms';
 import { colors, radius, tint } from '../theme';
 import { tr } from '../i18n';
+import { shareSupported } from '../../modules/kanakku-share';
 
 // A box to paste a bank SMS into. The message is read only to fill the form below; it is not saved.
 export default function SmsPaste({ initialText, onFill, onClose }: { initialText?: string; onFill: (e: SmsEntry, text: string) => string; onClose: () => void }) {
@@ -42,7 +43,9 @@ export default function SmsPaste({ initialText, onFill, onClose }: { initialText
           <Ionicons name="close" size={20} color={colors.muted} />
         </Pressable>
       </View>
-      <Text style={styles.sub}>{tr('In your SMS app, long-press the message, tap Share and pick Kanakku. Or copy it, then long-press the box below and tap Paste. The message is only read, never stored.')}</Text>
+      <Text style={styles.sub}>{shareSupported
+        ? tr('In your SMS app, long-press the message, tap Share and pick Kanakku. Or copy it, then long-press the box below and tap Paste. The message is only read, never stored.')
+        : tr('In Messages, long-press the message and tap Copy, then long-press the box below and tap Paste. The message is only read, never stored.')}</Text>
       <TextInput
         style={styles.input}
         value={text}

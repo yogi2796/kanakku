@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { DarkTheme, DefaultTheme, NavigationContainer, createNavigationContainerRef } from '@react-navigation/native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
@@ -57,8 +57,10 @@ export default function App() {
       initDb();
       applyDueRecurring(todayIso());
       void refreshRemindersOnStart();
-      writeAutoBackup();
-      void backupToDrive(); // does nothing until Google Drive backup is connected
+      if (Platform.OS === 'android') { // folder and Google Drive backups are Android-only for now
+        writeAutoBackup();
+        void backupToDrive(); // does nothing until Google Drive backup is connected
+      }
       refreshWidget();
       try {
         cleanupReceipts(receiptsInUse()); // photos of entries deleted earlier (after any undo was possible)
@@ -96,8 +98,10 @@ export default function App() {
         refreshWidget(); // so the home screen widget shows what was just entered
       }
       else if (state === 'active' && leftAt.current !== null) {
-        writeAutoBackup(); // the first open of a new day makes the day's backup
-        void backupToDrive();
+        if (Platform.OS === 'android') {
+          writeAutoBackup(); // the first open of a new day makes the day's backup
+          void backupToDrive();
+        }
         if (Date.now() - leftAt.current > RELOCK_AFTER_MS && hasPin()) {
           lockedNow.current = true;
           setLocked(true);

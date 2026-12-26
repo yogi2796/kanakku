@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Alert, BackHandler, Linking, Modal, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, BackHandler, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import {
@@ -358,12 +358,13 @@ function RepaySheet({ item: l, onClose, onSave }: { item: Lent; onClose: () => v
   };
   return (
     <Modal visible transparent animationType="slide" onRequestClose={onClose}>
+      <KeyboardAvoidingView style={styles.flex1} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <Pressable style={styles.backdrop} onPress={onClose} accessibilityLabel={tr('Close')} />
       <View style={styles.sheet}>
         <View style={styles.grabber} />
         <Text style={styles.sheetTitle}>{tr('Money back from {person}', { person: l.person })}</Text>
         <Text style={shared.rowSub}>{tr('{outstandingPaise} is still owed', { outstandingPaise: rupees(l.outstandingPaise) })}</Text>
-        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.sheetBody}>
+        <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={styles.sheetBody}>
           <Text style={styles.label}>{tr('Amount paid back (₹)')}</Text>
           <AmountInput value={amount} onChangeText={setAmount} />
           <View style={styles.chips}>
@@ -381,6 +382,7 @@ function RepaySheet({ item: l, onClose, onSave }: { item: Lent; onClose: () => v
           <Button title={paise >= l.outstandingPaise ? tr('Mark fully paid back') : tr('Save · {paise}', { paise: rupees(paise) })} onPress={submit} />
         </ScrollView>
       </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }
@@ -419,7 +421,7 @@ function LentForm({ item, onCancel, onSaved }: { item: Lent | null; onCancel: ()
   };
 
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={styles.formContent} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
+    <ScrollView style={styles.screen} contentContainerStyle={styles.formContent} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets keyboardDismissMode="on-drag">
       <BackHeader title={item ? tr('Edit loan') : tr('I lent money')} onBack={onCancel} />
 
       <Text style={styles.label}>{tr('Lent to')}</Text>
@@ -497,6 +499,7 @@ const styles = StyleSheet.create({
   splitTitle: { fontWeight: '700', color: colors.text, fontSize: 14 },
   histRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 8 },
   backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.4)' },
+  flex1: { flex: 1 },
   sheet: { backgroundColor: colors.bg, borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingHorizontal: 18, paddingBottom: 20, paddingTop: 8, maxHeight: '85%' },
   grabber: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: colors.line, marginBottom: 12 },
   sheetTitle: { fontSize: 20, fontWeight: '800', color: colors.text },

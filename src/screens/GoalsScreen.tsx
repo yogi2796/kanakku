@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Alert, BackHandler, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, BackHandler, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import {
   Goal,
@@ -411,12 +411,13 @@ function MoveSheet(props: { goal: Goal; dir: 1 | -1; today: string; onClose: () 
     : [{ label: tr('All {savedPaise}', { savedPaise: rupees(g.savedPaise) }), paise: g.savedPaise }];
   return (
     <Modal visible transparent animationType="slide" onRequestClose={props.onClose}>
+      <KeyboardAvoidingView style={styles.flex1} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <Pressable style={styles.backdrop} onPress={props.onClose} accessibilityLabel={tr('Close')} />
       <View style={styles.sheet}>
         <View style={styles.grabber} />
         <Text style={styles.sheetTitle}>{saving ? tr('Save to {name}', { name: g.name }) : tr('Take out of {name}', { name: g.name })}</Text>
         <Text style={shared.rowSub}>{tr('{savedPaise} saved{v}', { savedPaise: rupees(g.savedPaise), v: g.targetPaise ? tr(' of {targetPaise}', { targetPaise: rupees(g.targetPaise) }) : '' })}</Text>
-        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.sheetBody}>
+        <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={styles.sheetBody}>
           <Text style={styles.label}>{tr('Amount (₹)')}</Text>
           <AmountInput value={amount} onChangeText={setAmount} />
           {chips.length ? (
@@ -436,6 +437,7 @@ function MoveSheet(props: { goal: Goal; dir: 1 | -1; today: string; onClose: () 
           <Text style={styles.sheetHint}>{saving ? tr('Recorded as a Savings expense in Entries.') : tr('Recorded as income in Entries.')}</Text>
         </ScrollView>
       </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }
@@ -476,7 +478,7 @@ function GoalForm({ goal, today, onCancel, onSaved }: { goal: Goal | null; today
   };
 
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={styles.formContent} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
+    <ScrollView style={styles.screen} contentContainerStyle={styles.formContent} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets keyboardDismissMode="on-drag">
       <BackHeader title={goal ? tr('Edit goal') : tr('New goal')} onBack={onCancel} />
 
       <View style={styles.previewRow}>
@@ -574,6 +576,7 @@ const styles = StyleSheet.create({
   planBox: { flexDirection: 'row', gap: 10, alignItems: 'center', backgroundColor: tint(colors.accent, 0.1), borderRadius: radius, padding: 12, marginTop: 4 },
   planText: { flex: 1, color: colors.text, fontWeight: '600', lineHeight: 20 },
   backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.4)' },
+  flex1: { flex: 1 },
   sheet: { backgroundColor: colors.bg, borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingHorizontal: 18, paddingBottom: 20, paddingTop: 8, maxHeight: '85%' },
   grabber: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: colors.line, marginBottom: 12 },
   sheetTitle: { fontSize: 20, fontWeight: '800', color: colors.text },

@@ -1,6 +1,6 @@
 import { confirmDelete } from '../confirm';
 import React, { useEffect, useState } from 'react';
-import { Alert, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { Alert, Platform, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import * as LocalAuthentication from 'expo-local-authentication';
 import Shell from '../components/Shell';
 import { Button } from '../components/ui';
@@ -30,7 +30,7 @@ export default function SecurityScreen({ onBack }: { onBack: () => void }) {
 
   const flipBio = async (on: boolean) => {
     if (on) {
-      const res = await LocalAuthentication.authenticateAsync({ promptMessage: 'Confirm your fingerprint' });
+      const res = await LocalAuthentication.authenticateAsync({ promptMessage: Platform.OS === 'ios' ? tr('Confirm with Face ID') : tr('Confirm your fingerprint') });
       if (!res.success) return;
     }
     setBiometric(on);
@@ -51,7 +51,7 @@ export default function SecurityScreen({ onBack }: { onBack: () => void }) {
 
   const remove = () => {
     if (!checkPin(current)) return Alert.alert(tr('Wrong PIN'), tr('Enter the current PIN to remove it.'));
-    confirmDelete(tr('Remove the PIN?'), tr('The app will open without asking for a PIN or fingerprint.'), () => {
+    confirmDelete(tr('Remove the PIN?'), Platform.OS === 'ios' ? tr('The app will open without asking for a PIN or Face ID.') : tr('The app will open without asking for a PIN or fingerprint.'), () => {
       removePin().then(() => { setEnabled(false); setBio(false); reset(); });
     }, undefined, 'Remove');
   };
@@ -70,8 +70,8 @@ export default function SecurityScreen({ onBack }: { onBack: () => void }) {
       {enabled && bioAvailable ? (
         <View style={styles.switchRow}>
           <View style={styles.flex}>
-            <Text style={styles.switchTitle}>{tr('Unlock with fingerprint')}</Text>
-            <Text style={styles.meta}>{tr('The PIN still works if the fingerprint fails.')}</Text>
+            <Text style={styles.switchTitle}>{Platform.OS === 'ios' ? tr('Unlock with Face ID') : tr('Unlock with fingerprint')}</Text>
+            <Text style={styles.meta}>{Platform.OS === 'ios' ? tr('The PIN still works if Face ID fails.') : tr('The PIN still works if the fingerprint fails.')}</Text>
           </View>
           <Switch value={bio} onValueChange={(v) => void flipBio(v)} />
         </View>

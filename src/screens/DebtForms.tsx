@@ -135,7 +135,7 @@ export function DebtForm({ debt, onDone }: { debt: Debt | null; onDone: (newId?:
   };
 
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
+    <ScrollView style={styles.screen} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets keyboardDismissMode="on-drag">
       <BackHeader title={debt ? tr('Edit debt') : tr('Add a debt')} onBack={() => onDone()} />
 
       <Text style={styles.label}>{tr('Type')}</Text>
@@ -255,7 +255,7 @@ export function ScheduleForm({ debt, onDone }: { debt: Debt; onDone: () => void 
   };
 
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
+    <ScrollView style={styles.screen} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets keyboardDismissMode="on-drag">
       <BackHeader title={card ? tr('Monthly payments') : tr('Monthly EMIs')} onBack={onDone} />
       <Text style={styles.hint}>{tr('{name}: adds one payment for every month in the range. Months that already have a payment are skipped.', { name: debt.name })}</Text>
       <EmiFields
@@ -288,7 +288,7 @@ export function PaymentForm({ debt, payment, onDone }: { debt: Debt; payment: De
 
   const what = card ? tr('bill') : tr('payment');
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
+    <ScrollView style={styles.screen} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets keyboardDismissMode="on-drag">
       <BackHeader title={payment ? tr('Edit {what}', { what: what }) : tr('Add a {what}', { what: what })} onBack={onDone} />
       <Text style={styles.hint}>{debt.name}</Text>
       <Text style={styles.label}>{card ? tr('Bill month') : tr('Month')}</Text>

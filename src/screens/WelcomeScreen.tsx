@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text } from 'react-native';
+import { ActivityIndicator, Alert, Platform, ScrollView, StyleSheet, Text } from 'react-native';
 import { File } from 'expo-file-system';
 import * as DocumentPicker from 'expo-document-picker';
 import { Button } from '../components/ui';
@@ -78,8 +78,10 @@ export default function WelcomeScreen({ onDone }: { onDone: () => void }) {
       <Button title={tr('Restore from my old phone\'s backup')} onPress={restore} disabled={busy} />
       <Text style={styles.meta}>
         {tr('On the old phone open Settings, Backup and restore, then Save a backup and send the file to yourself (Google Drive, WhatsApp or email). On this phone download that file, then tap the button above and choose it.')}</Text>
-      <Button title={tr('Restore from Google Drive')} onPress={() => void restoreCloud()} disabled={busy} />
-      <Text style={styles.meta}>{tr('Sign in with the Google account you used for the cloud backup on your old phone.')}</Text>
+      {Platform.OS === 'android' ? <>
+        <Button title={tr('Restore from Google Drive')} onPress={() => void restoreCloud()} disabled={busy} />
+        <Text style={styles.meta}>{tr('Sign in with the Google account you used for the cloud backup on your old phone.')}</Text>
+      </> : null}
       <Button title={tr('Restore from my backup folder')} variant="secondary" onPress={() => void restoreFolder()} disabled={busy} />
       <Text style={styles.meta}>{tr('If the old phone saved automatic backups to a folder (for example one synced to Google Drive), choose that folder and the newest backup is restored.')}</Text>
       <Button title={tr('Start fresh')} variant="secondary" onPress={fresh} disabled={busy} />

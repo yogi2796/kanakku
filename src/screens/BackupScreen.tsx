@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ActivityIndicator, Alert, StyleSheet, Text } from 'react-native';
+import { ActivityIndicator, Alert, Platform, StyleSheet, Text } from 'react-native';
 import { File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 import * as DocumentPicker from 'expo-document-picker';
@@ -98,8 +98,9 @@ export default function BackupScreen({ onBack }: { onBack: () => void }) {
       <Button title={tr('Restore newest backup from a folder')} variant="secondary" onPress={doRestoreFolder} disabled={busy} />
       {busy ? <ActivityIndicator color={colors.accent} /> : null}
 
-      <DriveBackup />
+      {Platform.OS === 'android' ? <DriveBackup /> : null}
 
+      {Platform.OS === 'android' ? <>
       <Text style={styles.sub}>{tr('Automatic daily backup')}</Text>
       <Text style={styles.meta}>
         {tr('Choose a folder, ideally one that Google Drive or another cloud app syncs. The app saves a backup there by itself every day.')}</Text>
@@ -114,6 +115,7 @@ export default function BackupScreen({ onBack }: { onBack: () => void }) {
       ) : (
         <Button title={tr('Choose a backup folder')} onPress={() => void pickFolder()} />
       )}
+      </> : null}
 
       <Text style={styles.sub}>{tr('Moving to a new phone')}</Text>
       <Text style={styles.meta}>

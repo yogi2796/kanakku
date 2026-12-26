@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Alert, BackHandler, Modal, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { Alert, BackHandler, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import {
   Bill,
@@ -163,7 +163,7 @@ export default function BillsScreen({ onBack }: { onBack: () => void }) {
 
   return (
     <>
-      <ScrollView style={styles.screen} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      <ScrollView style={styles.screen} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
         <BackHeader title={tr('Bills and subscriptions')} onBack={onBack} />
 
         <View style={shared.hero}>
@@ -379,6 +379,7 @@ function PaySheet({ bill: b, onClose, onPay }: {
   };
   return (
     <Modal visible transparent animationType="slide" onRequestClose={onClose}>
+      <KeyboardAvoidingView style={styles.flex1} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <Pressable style={styles.backdrop} onPress={onClose} accessibilityLabel={tr('Close')} />
       <View style={styles.sheet}>
         <View style={styles.grabber} />
@@ -389,7 +390,7 @@ function PaySheet({ bill: b, onClose, onPay }: {
             <Text style={shared.rowSub}>{tr('Due {shortDate}{v}', { shortDate: shortDate(b.nextDue), v: b.variable ? tr(' · enter this time\'s amount') : '' })}</Text>
           </View>
         </View>
-        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.sheetBody}>
+        <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={styles.sheetBody}>
           <Text style={styles.label}>{tr('Amount paid (₹)')}</Text>
           <AmountInput value={amount} onChangeText={setAmount} />
           <Text style={styles.label}>{tr('Paid on')}</Text>
@@ -405,6 +406,7 @@ function PaySheet({ bill: b, onClose, onPay }: {
           <Button title={tr('Mark paid · {rupees}', { rupees: rupees(parseToPaise(amount) ?? 0) })} onPress={submit} />
         </ScrollView>
       </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }
@@ -454,7 +456,7 @@ function BillForm({ bill, onCancel, onSaved }: { bill: Bill | null; onCancel: ()
   const look = billLook(name, kind);
   const paise = parseToPaise(amount) ?? 0;
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={styles.formContent} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
+    <ScrollView style={styles.screen} contentContainerStyle={styles.formContent} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets keyboardDismissMode="on-drag">
       <BackHeader title={bill ? tr('Edit') : tr('Add a bill or subscription')} onBack={onCancel} />
 
       {!bill ? (
@@ -570,6 +572,7 @@ const styles = StyleSheet.create({
   danger: { color: colors.expense, fontWeight: '700', fontSize: 14 },
   histRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 8 },
   backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.4)' },
+  flex1: { flex: 1 },
   sheet: { backgroundColor: colors.bg, borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingHorizontal: 18, paddingBottom: 20, paddingTop: 8, maxHeight: '85%' },
   grabber: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: colors.line, marginBottom: 12 },
   sheetHead: { flexDirection: 'row', alignItems: 'center', gap: 12 },

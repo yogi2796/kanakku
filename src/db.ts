@@ -1211,6 +1211,23 @@ export function deleteAllData(): void {
   });
 }
 
+// True when nothing has been entered yet: no entries, debts, bills, goals, money lent or recurring items.
+export function appIsEmpty(): boolean {
+  return ['transactions', 'debts', 'bills', 'goals', 'lent', 'recurring', 'transfers'].every(
+    (t) => (db.getFirstSync<{ n: number }>(`SELECT COUNT(*) AS n FROM ${t}`)?.n ?? 0) === 0,
+  );
+}
+
+// Removes every entry and item and puts back the starting categories and accounts.
+// Unlike deleteAllData, settings (PIN, theme, language, reminders) are kept.
+export function clearAllEntries(): void {
+  db.withTransactionSync(() => {
+    for (const t of [...BACKUP_TABLES].reverse()) db.runSync(`DELETE FROM ${t}`);
+    db.runSync("DELETE FROM settings WHERE key LIKE 'alert_%' OR key = 'import_account'");
+    seedDefaults();
+  });
+}
+
 // ---------- Debts: editing and interest ----------
 export interface DebtInput {
   name: string;

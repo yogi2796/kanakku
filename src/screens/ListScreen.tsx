@@ -266,7 +266,7 @@ export default function ListScreen() {
   if (view !== 'list') {
     return (
       <View style={styles.screen}>
-        <ScrollView style={styles.screen} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+        <ScrollView style={styles.screen} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
           {header}
           {view === 'timeline' ? (
             shown.length === 0 ? (
