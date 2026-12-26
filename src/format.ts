@@ -46,3 +46,24 @@ export function dayLabel(iso: string, today: string = todayIso()): string {
   const day = DAYS[new Date(Date.UTC(y, m - 1, d)).getUTCDay()];
   return `${day}, ${d} ${MONTHS_SHORT[m - 1]}${y !== ty ? ` ${y}` : ''}`;
 }
+
+// Short amounts for tight spots such as calendar cells: ₹450, ₹1.3k, ₹12k, ₹1.2L, ₹3.4Cr.
+export function compactRupees(paise: number): string {
+  const r = Math.round(Math.abs(paise) / 100);
+  const sign = paise < 0 ? '-' : '';
+  const short = (n: number, unit: string) => `${n >= 10 ? Math.round(n) : Math.round(n * 10) / 10}${unit}`;
+  if (r < 1000) return `${sign}\u20b9${r}`;
+  if (r < 100000) return `${sign}\u20b9${short(r / 1000, 'k')}`;
+  if (r < 10000000) return `${sign}\u20b9${short(r / 100000, 'L')}`;
+  return `${sign}\u20b9${short(r / 10000000, 'Cr')}`;
+}
+
+// Weekday and month names for headings: "Thu", "Dec".
+export function weekdayShort(iso: string): string {
+  const [y, m, d] = iso.split('-').map(Number);
+  return DAYS[new Date(Date.UTC(y, m - 1, d)).getUTCDay()];
+}
+
+export function monthShort(iso: string): string {
+  return MONTHS_SHORT[Number(iso.slice(5, 7)) - 1];
+}

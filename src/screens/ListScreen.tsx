@@ -1,12 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, AppState, FlatList, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, AppState, FlatList, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import EmptyState from '../components/EmptyState';
 import Fab from '../components/Fab';
-import SwipeRow from '../components/SwipeRow';
+import { CalendarView, EntryRow, Timeline, groupByDay } from '../components/EntryViews';
 import { Ionicons } from '@expo/vector-icons';
-import { LetterBubble, MonthSwitcher } from '../components/Display';
-import { Kind, Txn, deleteTransaction, duplicateTransaction, listTransactions } from '../db';
+import { MonthSwitcher } from '../components/Display';
+import { Kind, Txn, deleteTransaction, duplicateTransaction, getSetting, listTransactions, setSetting } from '../db';
 import { currentMonth, dayLabel, rupees, todayIso } from '../format';
 import { tick } from '../haptics';
 import { showToast } from '../toast';
@@ -14,6 +14,13 @@ import { colors, radius } from '../theme';
 import EditEntryScreen from './EditEntryScreen';
 
 type KindFilter = 'all' | Kind;
+type View3 = 'list' | 'timeline' | 'calendar';
+const VIEWS: { k: View3; label: string; icon: React.ComponentProps<typeof Ionicons>['name'] }[] = [
+  { k: 'list', label: 'List', icon: 'list-outline' },
+  { k: 'timeline', label: 'Timeline', icon: 'git-commit-outline' },
+  { k: 'calendar', label: 'Calendar', icon: 'calendar-outline' },
+];
+const VIEW_KEY = 'entries_view';
 const UNDO_MS = 4500;
 const KINDS: { k: KindFilter; label: string }[] = [
   { k: 'all', label: 'All' },
@@ -29,6 +36,11 @@ export default function ListScreen() {
   const [month, setMonth] = useState<string | null>(currentMonth());
   const [kind, setKind] = useState<KindFilter>('all');
   const [hiddenId, setHiddenId] = useState<number | null>(null);
+  const [view, setView] = useState<View3>(() => {
+    const v = getSetting(VIEW_KEY);
+    return v === 'timeline' || v === 'calendar' ? v : 'list';
+  });
+  const [picked, setPicked] = useState<string | null>(null); // the calendar's chosen day
   const pending = useRef<{ id: number; timer: ReturnType<typeof setTimeout> } | null>(null);
 
   const reload = useCallback(() => setItems(listTransactions()), []);
@@ -97,6 +109,21 @@ export default function ListScreen() {
     ]);
   };
 
+  const pickView = (v: View3) => {
+    setView(v);
+    setSetting(VIEW_KEY, v);
+    if (v === 'calendar' && month === null) setMonth(currentMonth()); // a calendar shows one month
+  };
+
+  // The calendar starts on today in this month, else on the latest day with entries, else on the 1st.
+  const calMonth = month ?? currentMonth();
+  const calDay = useMemo(() => {
+    if (picked && picked.startsWith(calMonth)) return picked;
+    const t = todayIso();
+    if (t.startsWith(calMonth)) return t;
+    return shown.find((x) => x.date.startsWith(calMonth))?.date ?? `${calMonth}-01`;
+  }, [picked, calMonth, shown]);
+
   if (editing) {
     return (
       <EditEntryScreen
@@ -118,6 +145,24 @@ export default function ListScreen() {
 
   const header = (
     <View style={styles.header}>
+      <View style={styles.viewSwitch}>
+        {VIEWS.map(({ k, label, icon }) => {
+          const on = view === k;
+          return (
+            <Pressable
+              key={k}
+              style={[styles.viewBtn, on && styles.viewOn]}
+              onPress={() => pickView(k)}
+              accessibilityRole="button"
+              accessibilityState={{ selected: on }}
+            >
+              <Ionicons name={icon} size={17} color={on ? '#ffffff' : colors.muted} />
+              <Text style={[styles.viewText, on && styles.viewTextOn]}>{label}</Text>
+            </Pressable>
+          );
+        })}
+      </View>
+
       <View style={styles.searchBox}>
         <Ionicons name="search" size={18} color={colors.muted} />
         <TextInput
@@ -157,6 +202,7 @@ export default function ListScreen() {
             </Pressable>
           ))}
         </View>
+        {view === 'calendar' ? null : (
         <Pressable
           style={[styles.allTime, month === null && styles.allTimeOn]}
           onPress={() => setMonth(month === null ? nowMonth : null)}
@@ -166,6 +212,7 @@ export default function ListScreen() {
           <Ionicons name="infinite" size={16} color={month === null ? '#ffffff' : colors.text} />
           <Text style={[styles.segText, month === null && styles.segTextOn]}>All time</Text>
         </Pressable>
+        )}
       </View>
 
       <View style={styles.strip}>
@@ -187,6 +234,59 @@ export default function ListScreen() {
     </View>
   );
 
+  const emptyState =
+    items.length === 0 ? (
+      <EmptyState
+        icon="receipt-outline"
+        title="No entries yet"
+        text="Record your first income or expense and it will show up here."
+        buttonLabel="Add your first entry"
+        onPress={() => navigation.navigate('Add' as never)}
+      />
+    ) : (
+      <EmptyState
+        icon="search-outline"
+        title="No entries match"
+        text="Try a different month, type or search word."
+        buttonLabel="Clear filters"
+        onPress={() => {
+          setQuery('');
+          setKind('all');
+          setMonth(null);
+        }}
+      />
+    );
+
+  if (view !== 'list') {
+    return (
+      <View style={styles.screen}>
+        <ScrollView style={styles.screen} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+          {header}
+          {view === 'timeline' ? (
+            shown.length === 0 ? (
+              emptyState
+            ) : (
+              <Timeline key={`${month}-${kind}-${query}`} days={groupByDay(shown)} today={today} onEdit={setEditing} onMore={confirmDelete} />
+            )
+          ) : (
+            <CalendarView
+              month={calMonth}
+              items={shown}
+              selected={calDay}
+              today={today}
+              onSelect={setPicked}
+              onEdit={setEditing}
+              onMore={confirmDelete}
+              onDelete={swipeDelete}
+            />
+          )}
+          {shown.length ? <Text style={styles.hint}>Tap an entry to edit it. Long-press for more.</Text> : null}
+        </ScrollView>
+        <Fab />
+      </View>
+    );
+  }
+
   return (
     <View style={styles.screen}>
       <FlatList
@@ -196,33 +296,10 @@ export default function ListScreen() {
         keyExtractor={(t) => String(t.id)}
         keyboardShouldPersistTaps="handled"
         ListHeaderComponent={header}
-        ListEmptyComponent={
-          items.length === 0 ? (
-            <EmptyState
-              icon="receipt-outline"
-              title="No entries yet"
-              text="Record your first income or expense and it will show up here."
-              buttonLabel="Add your first entry"
-              onPress={() => navigation.navigate('Add' as never)}
-            />
-          ) : (
-            <EmptyState
-              icon="search-outline"
-              title="No entries match"
-              text="Try a different month, type or search word."
-              buttonLabel="Clear filters"
-              onPress={() => {
-                setQuery('');
-                setKind('all');
-                setMonth(null);
-              }}
-            />
-          )
-        }
+        ListEmptyComponent={emptyState}
         renderItem={({ item: t, index }) => {
           const newDay = index === 0 || shown[index - 1].date !== t.date;
           const spentToday = daySpent.get(t.date) ?? 0;
-          const meta = [t.accountName, t.note, t.tag ? `#${t.tag}` : ''].filter(Boolean).join(' · ');
           return (
             <View>
               {newDay ? (
@@ -231,19 +308,7 @@ export default function ListScreen() {
                   {spentToday > 0 ? <Text style={styles.dayTotal}>-{rupees(spentToday)}</Text> : null}
                 </View>
               ) : null}
-              <SwipeRow onDelete={() => swipeDelete(t)}>
-                <Pressable style={styles.row} onPress={() => setEditing(t)} onLongPress={() => confirmDelete(t)}>
-                  <LetterBubble name={t.categoryName} />
-                  <View style={styles.left}>
-                    <Text style={styles.cat} numberOfLines={1}>{t.categoryName}</Text>
-                    <Text style={styles.meta} numberOfLines={1}>{meta}</Text>
-                  </View>
-                  <Text style={[styles.amt, { color: t.kind === 'income' ? colors.income : colors.text }]}>
-                    {t.kind === 'income' ? '+' : '-'}
-                    {rupees(t.amountPaise)}
-                  </Text>
-                </Pressable>
-              </SwipeRow>
+              <EntryRow t={t} onPress={() => setEditing(t)} onLongPress={() => confirmDelete(t)} onDelete={() => swipeDelete(t)} />
             </View>
           );
         }}
@@ -258,6 +323,22 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
   content: { padding: 16, gap: 8, paddingBottom: 100 },
   header: { gap: 12, marginBottom: 4 },
+  viewSwitch: { flexDirection: 'row', gap: 8 },
+  viewBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    minHeight: 42,
+    borderRadius: 21,
+    backgroundColor: colors.card,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.line,
+  },
+  viewOn: { backgroundColor: colors.accentFill, borderColor: colors.accentFill },
+  viewText: { fontSize: 13, fontWeight: '600', color: colors.muted },
+  viewTextOn: { color: '#ffffff' },
   searchBox: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -293,20 +374,5 @@ const styles = StyleSheet.create({
   dayHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 10, marginBottom: 6, paddingHorizontal: 4 },
   dayText: { fontSize: 13, fontWeight: '700', color: colors.muted, textTransform: 'uppercase', letterSpacing: 0.5 },
   dayTotal: { fontSize: 13, fontWeight: '600', color: colors.muted },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: colors.card,
-    borderRadius: radius + 4,
-    paddingVertical: 12,
-    paddingHorizontal: 14,
-    gap: 12,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.line,
-  },
-  left: { flex: 1, gap: 3 },
-  cat: { fontSize: 15, fontWeight: '600', color: colors.text },
-  meta: { fontSize: 12, color: colors.muted },
-  amt: { fontSize: 15, fontWeight: '700' },
   hint: { textAlign: 'center', color: colors.muted, fontSize: 12, marginTop: 12 },
 });

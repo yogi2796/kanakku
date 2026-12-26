@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dayLabel, parseToPaise, rupees } from '../src/format';
+import { compactRupees, dayLabel, monthShort, parseToPaise, rupees, weekdayShort } from '../src/format';
 
 describe('rupees', () => {
   it('groups digits the Indian way', () => {
@@ -80,5 +80,23 @@ describe('dayLabel', () => {
   it('shows weekday, day and month, and the year only when it differs', () => {
     expect(dayLabel('2026-12-24', '2026-12-26')).toBe('Thu, 24 Dec');
     expect(dayLabel('2025-12-24', '2026-12-26')).toBe('Wed, 24 Dec 2025');
+  });
+});
+
+describe('compactRupees', () => {
+  it('shortens amounts for calendar cells', () => {
+    expect(compactRupees(45000)).toBe('\u20b9450');
+    expect(compactRupees(135200)).toBe('\u20b91.4k');
+    expect(compactRupees(1805000)).toBe('\u20b918k');
+    expect(compactRupees(9600000)).toBe('\u20b996k');
+    expect(compactRupees(12000000)).toBe('\u20b91.2L');
+    expect(compactRupees(450000000)).toBe('\u20b945L');
+    expect(compactRupees(3400000000)).toBe('\u20b93.4Cr');
+    expect(compactRupees(-99900)).toBe('-\u20b9999');
+  });
+
+  it('names the weekday and month of a date', () => {
+    expect(weekdayShort('2026-12-24')).toBe('Thu');
+    expect(monthShort('2026-12-24')).toBe('Dec');
   });
 });
